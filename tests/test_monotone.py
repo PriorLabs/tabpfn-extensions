@@ -107,6 +107,20 @@ def test_column_vector_y() -> None:
         )
 
 
+def test_extreme_values_and_nan_free_features() -> None:
+    X, y = _data(n=80)
+    base = HistGradientBoostingRegressor(max_iter=20)
+    model = MonotoneTabPFNRegressor([1, -1, 0], base).fit(X, y)
+    rows = np.array([[1e308, -1e308, 0.0], [-1e308, 1e308, 0.0]])
+    pred = model.predict(rows)
+    assert np.isfinite(pred).all()
+    assert pred[0] >= pred[1]
+    rows = np.array([[0.0, 0.0, np.nan], [1.0, 0.0, np.nan], [2.0, 0.0, np.nan]])
+    assert (np.diff(model.predict(rows)) >= 0).all()
+    _, _, R, _ = model._scores(model._validate(rows))
+    assert len(R) == 1
+
+
 def test_warns_on_declaration_against_the_data() -> None:
     X, y = _data()
     knn = KNeighborsRegressor()
@@ -158,10 +172,10 @@ def test_tabpfn_regressor_quantiles(tabpfn_regressor) -> None:
     median = model.predict(Xs, output_type="median")
     q = model.predict(Xs, output_type="quantiles", quantiles=[0.1, 0.9])
     assert (_steps(mean, 8) >= 0).all()
-    assert (_steps(median, 8) >= -1e-6).all()
+    assert (_steps(median, 8) >= 0).all()
     assert len(q) == 2
     for qi in q:
-        assert (_steps(qi, 8) >= -1e-6).all()
+        assert (_steps(qi, 8) >= 0).all()
     assert (q[1] >= q[0]).all()
 
 

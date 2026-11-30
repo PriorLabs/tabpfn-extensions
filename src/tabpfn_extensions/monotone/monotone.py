@@ -48,6 +48,8 @@ def _ramps(t: np.ndarray, g: np.ndarray) -> np.ndarray:
     its end slopes outside the grid.
     """
     span = g[-1] - g[0]
+    # Clipping far outside the grid keeps the basis finite and nondecreasing.
+    t = np.clip(t, g[0] - 1e6 * span, g[-1] + 1e6 * span)
     r = np.clip((t[:, None] - g[:-1]) / (g[1:] - g[:-1]), 0, 1)
     lo = np.minimum(t - g[0], 0) / span
     hi = np.maximum(t - g[-1], 0) / span
@@ -231,9 +233,10 @@ class _MonotoneBase(BaseEstimator):
         """
         # Rows that share their free features get bitwise identical a(u) and curves,
         # so the constraint holds exactly between them.
-        _, first, inv = np.unique(
-            X[:, self.free_], axis=0, return_index=True, return_inverse=True
-        )
+        U = X[:, self.free_]
+        # np.unique treats NaN rows as distinct, so key on (value, is-NaN) pairs.
+        key = np.concatenate([np.nan_to_num(U, nan=0.0), np.isnan(U)], axis=1)
+        _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
         inv = inv.ravel()
         R = X[first].copy()
         mref = self.reference_(R[:, self.free_])
