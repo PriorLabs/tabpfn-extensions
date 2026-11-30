@@ -5,8 +5,8 @@ The prediction is
 
     f(x) = a(u) + sum_k s_k [I_k(m_k; u) - I_k(r_k(u); u)]
 
-- r(u) is a reference value of m that reads only u: a ridge regression of m on u,
-  fit on the training rows (the median where u does not predict m_k).
+- r(u) is a reference value of m that reads only u: a ridge or boosted regression
+  of m on u, fit on the training rows (the median where u does not predict m_k).
 - a(u) is the base model's score at the reference row (u, r(u)).
 - I_k(.; u) is a nondecreasing cubic I-spline, fit by non-negative least squares to
   s_k times the base model's scores along a grid of m_k at the reference row.
@@ -20,19 +20,22 @@ of P(y = 1) for classification.
 from __future__ import annotations
 
 import itertools
+import warnings
 from typing import Any, Literal
 
 import numpy as np
 from scipy.interpolate import BSpline
 from scipy.optimize import nnls
+from scipy.stats import spearmanr
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
+from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.utils.validation import check_is_fitted
 
 from tabpfn_extensions.misc.sklearn_compat import validate_data
 from tabpfn_extensions.utils import TabPFNClassifier, TabPFNRegressor
 
 _RIDGE_LAMBDA = 1e-2
-_RIDGE_MIN_R2 = 0.1
+_REF_MIN_R2 = 0.1
 _WEIGHT_FLOOR = 1e-4
 _SPLINE_SUBDIV = 16
 _EPS = 1e-6
@@ -96,99 +99,136 @@ def _ispline_coefs(
     return coef
 
 
-class _RidgeReference:
-    """r(u): per constrained feature, a ridge regression on u, or the median.
+class _Ridge:
+    """Ridge regression on standardized features; NaN features take their mean."""
 
-    A feature falls back to its median where a fit on one half of the training rows
-    explains at most _RIDGE_MIN_R2 of its variance on the other half.
+    def fit(self, U: np.ndarray, m: np.ndarray) -> _Ridge:
+        self.mu = np.nan_to_num(np.nanmean(U, 0))
+        self.sd = np.maximum(np.where(np.isnan(U), self.mu, U).std(0), 1e-8)
+        A = self._design(U)
+        eye = np.eye(A.shape[1])
+        eye[-1, -1] = 0  # no penalty on the intercept
+        self.coef = np.linalg.solve(A.T @ A + _RIDGE_LAMBDA * len(A) * eye, A.T @ m)
+        return self
+
+    def predict(self, U: np.ndarray) -> np.ndarray:
+        return self._design(U) @ self.coef
+
+    def _design(self, U: np.ndarray) -> np.ndarray:
+        U = np.where(np.isnan(U), self.mu, U)
+        return np.concatenate([(U - self.mu) / self.sd, np.ones((len(U), 1))], 1)
+
+
+class _Reference:
+    """r(u): per constrained feature, a regression on u, or the median.
+
+    A feature takes its median where a fit on one half of its training rows explains
+    at most _REF_MIN_R2 of its variance on the other half.
     """
 
-    def fit(self, U: np.ndarray, M: np.ndarray, seed: int) -> _RidgeReference:
-        self.median = np.median(M, 0)
-        self.coef = None
+    def __init__(self, kind: str, seed: int) -> None:
+        self.kind, self.seed = kind, seed
+
+    def fit(self, U: np.ndarray, M: np.ndarray) -> _Reference:
+        self.median = np.nanmedian(M, 0)
+        self.models = {}
         if U.shape[1] == 0:
             return self
-        self.mu = np.nan_to_num(np.nanmean(U, 0))
-        self.sd = np.maximum(np.where(np.isfinite(U), U, self.mu).std(0), 1e-8)
-        A = self._design(U)
-        half = np.random.default_rng(seed).permutation(len(A)) < len(A) // 2
-        pred = A[~half] @ self._solve(A[half], M[half])
-        held = M[~half]
-        r2 = 1 - ((held - pred) ** 2).mean(0) / np.maximum(held.var(0), 1e-12)
-        self.use = r2 > _RIDGE_MIN_R2
-        self.coef = self._solve(A, M)
+        for k in range(M.shape[1]):
+            ok = ~np.isnan(M[:, k])
+            Uk, mk = U[ok], M[ok, k]
+            half = np.random.default_rng(self.seed).permutation(len(mk)) < len(mk) // 2
+            pred = self._model().fit(Uk[half], mk[half]).predict(Uk[~half])
+            held = mk[~half]
+            r2 = 1 - ((held - pred) ** 2).mean() / max(held.var(), 1e-12)
+            if r2 > _REF_MIN_R2:
+                self.models[k] = self._model().fit(Uk, mk)
         return self
 
     def __call__(self, U: np.ndarray) -> np.ndarray:
         out = np.tile(self.median, (len(U), 1))
-        if self.coef is not None:
-            out[:, self.use] = (self._design(U) @ self.coef)[:, self.use]
+        for k, model in self.models.items():
+            out[:, k] = model.predict(U)
         return out
 
-    def _design(self, U: np.ndarray) -> np.ndarray:
-        U = np.where(np.isfinite(U), U, self.mu)
-        return np.concatenate([(U - self.mu) / self.sd, np.ones((len(U), 1))], 1)
-
-    @staticmethod
-    def _solve(A: np.ndarray, Y: np.ndarray) -> np.ndarray:
-        eye = np.eye(A.shape[1])
-        eye[-1, -1] = 0  # no penalty on the intercept
-        return np.linalg.solve(A.T @ A + _RIDGE_LAMBDA * len(A) * eye, A.T @ Y)
+    def _model(self) -> Any:
+        if self.kind == "ridge":
+            return _Ridge()
+        return HistGradientBoostingRegressor(max_iter=100, random_state=self.seed)
 
 
 class _MonotoneBase(BaseEstimator):
     def __init__(
         self,
-        monotonic_cst: Any,
+        monotone_constraints: Any,
         estimator: Any = None,
         *,
+        reference: Literal["ridge", "gbm"] = "ridge",
         n_grid: int = 16,
         random_state: int = 0,
     ) -> None:
-        self.monotonic_cst = monotonic_cst
+        self.monotone_constraints = monotone_constraints
         self.estimator = estimator
+        self.reference = reference
         self.n_grid = n_grid
         self.random_state = random_state
 
-    def _fit(self, X: Any, y: np.ndarray, default: type) -> None:
+    def _fit(self, X: Any, y: np.ndarray, target: np.ndarray, default: type) -> None:
         self.__dict__.pop("is_fitted_", None)
         X = validate_data(self, X, dtype=np.float64, ensure_all_finite="allow-nan")
-        cst = np.asarray(self.monotonic_cst)
+        cst = np.asarray(self.monotone_constraints)
         if cst.shape != (X.shape[1],) or not np.isin(cst, (-1, 0, 1)).all():
-            raise ValueError("monotonic_cst needs one entry of -1, 0 or 1 per feature.")
-        if not cst.any():
-            raise ValueError("monotonic_cst constrains no feature.")
+            raise ValueError(
+                "monotone_constraints needs one entry of -1, 0 or 1 per feature."
+            )
+        if self.reference not in ("ridge", "gbm"):
+            raise ValueError("reference must be 'ridge' or 'gbm'.")
         if self.n_grid < 2:
             raise ValueError("n_grid must be at least 2.")
         self.mono_, self.free_ = np.flatnonzero(cst), np.flatnonzero(cst == 0)
         self.sign_ = cst[self.mono_].astype(np.float64)
         M = X[:, self.mono_]
-        if not np.isfinite(M).all():
-            raise ValueError("Constrained features must not contain NaN or inf.")
-        if (M.min(0) == M.max(0)).any():
+        values = [np.unique(m[~np.isnan(m)]) for m in M.T]
+        if any(len(v) < 2 for v in values):
             raise ValueError("Constrained features must take at least two values.")
+        for j, sign, m in zip(self.mono_, self.sign_, M.T, strict=True):
+            ok = ~np.isnan(m)
+            rho, p = spearmanr(m[ok], target[ok])
+            if sign * rho < 0 and p < 0.05:
+                warnings.warn(
+                    f"Feature {j} is declared {'in' if sign > 0 else 'de'}creasing, "
+                    f"but runs the other way in the training data (Spearman "
+                    f"{rho:.2f}). The constraint holds, but accuracy may drop.",
+                    UserWarning,
+                    stacklevel=3,
+                )
+        # Grid and knots at quantiles of the distinct values, so a value that most
+        # rows share does not collapse them.
         levels = np.linspace(0, 1, self.n_grid)
         self.grids_ = [
-            np.unique(np.quantile(M[:, k], levels)) for k in range(M.shape[1])
+            np.unique(np.quantile(v, levels, method="nearest")) for v in values
         ]
         self.bases_ = [
-            _ispline_basis(M[:, k], len(g)) for k, g in enumerate(self.grids_)
+            _ispline_basis(v, len(g)) for v, g in zip(values, self.grids_, strict=True)
         ]
-        self.reference_ = _RidgeReference().fit(X[:, self.free_], M, self.random_state)
+        self.reference_ = _Reference(self.reference, self.random_state).fit(
+            X[:, self.free_], M
+        )
         estimator = self.estimator if self.estimator is not None else default()
         self.estimator_ = clone(estimator).fit(X, y)
 
-    def _scores(self, X: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _validate(self, X: Any) -> np.ndarray:
+        check_is_fitted(self, "is_fitted_")
+        return validate_data(
+            self, X, reset=False, dtype=np.float64, ensure_all_finite="allow-nan"
+        )
+
+    def _scores(
+        self, X: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Constrained scores, scores at the reference rows, those rows and the map
         from X's rows to them.
         """
-        check_is_fitted(self, "is_fitted_")
-        X = validate_data(
-            self, X, reset=False, dtype=np.float64, ensure_all_finite="allow-nan"
-        )
-        M = X[:, self.mono_]
-        if not np.isfinite(M).all():
-            raise ValueError("Constrained features must not contain NaN or inf.")
         # Rows that share their free features get bitwise identical a(u) and curves,
         # so the constraint holds exactly between them.
         _, first, inv = np.unique(
@@ -198,6 +238,9 @@ class _MonotoneBase(BaseEstimator):
         R = X[first].copy()
         mref = self.reference_(R[:, self.free_])
         R[:, self.mono_] = mref
+        # A missing constrained value has no order; it takes the reference value.
+        M = X[:, self.mono_]
+        M = np.where(np.isnan(M), mref[inv], M)
         batch = [R]
         for k, g in zip(self.mono_, self.grids_, strict=True):
             for v in g:
@@ -224,22 +267,26 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     """TabPFN regression, monotone in the constrained features.
 
     Args:
-        monotonic_cst: One entry per feature: 1 increasing, -1 decreasing, 0 free.
-        estimator: Cloneable regressor with TabPFN's output_type and quantiles
-            prediction arguments. Defaults to TabPFN (package or client).
+        monotone_constraints: One entry per feature: 1 increasing, -1 decreasing,
+            0 free. All zeros gives the base model unchanged.
+        estimator: Cloneable regressor with TabPFN's output_type and
+            quantiles prediction arguments. Defaults to TabPFN (package or client).
+        reference: Model of the constrained features given the free ones, which
+            sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is
             sampled.
-        random_state: Seed of the reference's held-out split.
+        random_state: Seed of the reference models.
 
-    Features must be numeric; constrained ones must be finite. Each predicted row
-    queries the base model at up to 1 + n_grid * K rows, K the number of constrained
-    features; rows that share their free features are queried once.
+    Features must be numeric. A missing value in a constrained feature takes the
+    reference value. Each predicted row queries the base model at up to
+    1 + n_grid * K rows, K the number of constrained features; rows that share
+    their free features are queried once.
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNRegressor:
         y = np.asarray(y, dtype=np.float64)
         self.y_mean_, self.y_scale_ = float(y.mean()), float(y.std()) + 1e-12
-        self._fit(X, y, TabPFNRegressor)
+        self._fit(X, y, y, TabPFNRegressor)
         self.is_fitted_ = True
         return self
 
@@ -257,17 +304,20 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
         """
         if output_type not in ("mean", "median", "quantiles"):
             raise ValueError("output_type must be 'mean', 'median', or 'quantiles'.")
+        X = self._validate(X)
+        kwargs = {} if output_type == "median" else {"quantiles": quantiles}
+        if not len(self.mono_):
+            if output_type == "mean":
+                return self.estimator_.predict(X)
+            return self.estimator_.predict(X, output_type=output_type, **kwargs)
         f, a_ref, R, inv = self._scores(X)
         if output_type == "mean":
             return f * self.y_scale_ + self.y_mean_
         shift = (f - a_ref) * self.y_scale_
+        ref = self.estimator_.predict(R, output_type=output_type, **kwargs)
         if output_type == "median":
-            return (
-                np.asarray(self.estimator_.predict(R, output_type="median"))[inv]
-                + shift
-            )
-        q_ref = self.estimator_.predict(R, output_type="quantiles", quantiles=quantiles)
-        return [np.asarray(q)[inv] + shift for q in q_ref]
+            return np.asarray(ref)[inv] + shift
+        return [np.asarray(q)[inv] + shift for q in ref]
 
     def _base_scores(self, X: np.ndarray) -> np.ndarray:
         return (np.asarray(self.estimator_.predict(X)) - self.y_mean_) / self.y_scale_
@@ -278,33 +328,43 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
     features.
 
     Args:
-        monotonic_cst: One entry per feature: 1 increasing, -1 decreasing, 0 free.
-        estimator: Cloneable binary classifier with predict_proba. Defaults to
-            TabPFN (package or client).
+        monotone_constraints: One entry per feature: 1 increasing, -1 decreasing,
+            0 free. All zeros gives the base model unchanged.
+        estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
+        reference: Model of the constrained features given the free ones, which
+            sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is
             sampled.
-        random_state: Seed of the reference's held-out split.
+        random_state: Seed of the reference models.
 
-    Features must be numeric; constrained ones must be finite. Each predicted row
-    queries the base model at up to 1 + n_grid * K rows, K the number of constrained
-    features; rows that share their free features are queried once.
+    Features must be numeric. A missing value in a constrained feature takes the
+    reference value. Each predicted row queries the base model at up to
+    1 + n_grid * K rows, K the number of constrained features; rows that share
+    their free features are queried once.
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNClassifier:
+        y = np.asarray(y)
         self.classes_ = np.unique(y)
         if len(self.classes_) != 2:
             raise ValueError("Only binary classification is supported.")
-        self._fit(X, y, TabPFNClassifier)
+        self._fit(X, y, (y == self.classes_[1]).astype(float), TabPFNClassifier)
         self.is_fitted_ = True
         return self
 
     def predict_proba(self, X: Any) -> np.ndarray:
         """[P(classes_[0]), P(classes_[1])] per row."""
+        X = self._validate(X)
+        if not len(self.mono_):
+            return self.estimator_.predict_proba(X)
         f, _, _, _ = self._scores(X)
         p = 1 / (1 + np.exp(-f))
         return np.stack([1 - p, p], 1)
 
     def predict(self, X: Any) -> np.ndarray:
+        X = self._validate(X)
+        if not len(self.mono_):
+            return self.estimator_.predict(X)
         f, _, _, _ = self._scores(X)
         return self.classes_[(f > 0).astype(int)]
 
