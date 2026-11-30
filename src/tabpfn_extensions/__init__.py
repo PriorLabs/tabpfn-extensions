@@ -12,6 +12,7 @@ from .embedding import TabPFNEmbedding
 from .hurdle import AutoHurdleRegressor
 from .image import ImageTransformer, TabPFNWithImages
 from .many_class import ManyClassClassifier
+from .monotone import MonotoneTabPFNClassifier, MonotoneTabPFNRegressor
 from .unsupervised import TabPFNUnsupervisedModel
 
 # Import utilities and wrapped TabPFN classes
@@ -26,6 +27,8 @@ __all__ = [
     "ImageTransformer",
     "TabPFNWithImages",
     "ManyClassClassifier",
+    "MonotoneTabPFNClassifier",
+    "MonotoneTabPFNRegressor",
     "TabPFNUnsupervisedModel",
 ]
 
