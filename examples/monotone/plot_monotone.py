@@ -23,7 +23,7 @@ def main() -> None:
     y = y + rng.normal(scale=0.5, size=len(y))
     X_train, X_test, y_train, _ = train_test_split(X, y, random_state=0)
 
-    mono = MonotoneTabPFNRegressor([1, 0, 0, 0], TabPFNRegressor(random_state=0))
+    mono = MonotoneTabPFNRegressor({0: 1}, TabPFNRegressor(random_state=0))
     mono.fit(X_train, y_train)
     base = mono.estimator_
 

@@ -39,7 +39,7 @@ def main() -> None:
 
     plain = TabPFNRegressor(random_state=0)
     mono = MonotoneTabPFNRegressor(
-        [1, 0, 0, 0],
+        {0: 1},
         TabPFNRegressor(random_state=0),
         n_grid=8 if fast else 16,
     )

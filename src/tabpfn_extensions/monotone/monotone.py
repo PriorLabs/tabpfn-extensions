@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import itertools
 import warnings
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import numpy as np
@@ -39,6 +40,41 @@ _REF_MIN_R2 = 0.1
 _WEIGHT_FLOOR = 1e-4
 _SPLINE_SUBDIV = 16
 _EPS = 1e-6
+
+MonotoneConstraints = Mapping[int | str, Literal[-1, 1]] | Sequence[Literal[-1, 0, 1]]
+
+
+def _constraint_vector(
+    constraints: MonotoneConstraints, n_features: int, names: Any
+) -> np.ndarray:
+    """Directions [n_features] in {-1, 0, 1} from a list or a dict."""
+    if not isinstance(constraints, Mapping):
+        cst = np.asarray(constraints)
+        if cst.shape != (n_features,) or not np.isin(cst, (-1, 0, 1)).all():
+            raise ValueError(
+                "A monotone_constraints list needs one entry of -1, 0 or 1 per "
+                "feature."
+            )
+        return cst
+    index = {} if names is None else {str(n): i for i, n in enumerate(names)}
+    cst = np.zeros(n_features, dtype=int)
+    for key, sign in constraints.items():
+        if isinstance(key, str):
+            if key not in index:
+                raise ValueError(f"monotone_constraints names unknown feature {key!r}.")
+            i = index[key]
+        elif isinstance(key, int | np.integer) and 0 <= key < n_features:
+            i = int(key)
+        else:
+            raise ValueError(f"monotone_constraints has invalid feature {key!r}.")
+        if sign not in (-1, 1):
+            raise ValueError(
+                f"monotone_constraints[{key!r}] must be -1 or 1, got {sign!r}."
+            )
+        if cst[i]:
+            raise ValueError(f"monotone_constraints names feature {i} twice.")
+        cst[i] = sign
+    return cst
 
 
 def _ramps(t: np.ndarray, g: np.ndarray) -> np.ndarray:
@@ -162,7 +198,7 @@ class _Reference:
 class _MonotoneBase(BaseEstimator):
     def __init__(
         self,
-        monotone_constraints: Any,
+        monotone_constraints: MonotoneConstraints,
         estimator: Any = None,
         *,
         reference: Literal["ridge", "gbm"] = "ridge",
@@ -178,11 +214,11 @@ class _MonotoneBase(BaseEstimator):
     def _fit(self, X: Any, y: np.ndarray, target: np.ndarray, default: type) -> None:
         self.__dict__.pop("is_fitted_", None)
         X = validate_data(self, X, dtype=np.float64, ensure_all_finite="allow-nan")
-        cst = np.asarray(self.monotone_constraints)
-        if cst.shape != (X.shape[1],) or not np.isin(cst, (-1, 0, 1)).all():
-            raise ValueError(
-                "monotone_constraints needs one entry of -1, 0 or 1 per feature."
-            )
+        cst = _constraint_vector(
+            self.monotone_constraints,
+            X.shape[1],
+            getattr(self, "feature_names_in_", None),
+        )
         if self.reference not in ("ridge", "gbm"):
             raise ValueError("reference must be 'ridge' or 'gbm'.")
         if self.n_grid < 2:
@@ -270,8 +306,10 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     """TabPFN regression, monotone in the constrained features.
 
     Args:
-        monotone_constraints: One entry per feature: 1 increasing, -1 decreasing,
-            0 free. All zeros gives the base model unchanged.
+        monotone_constraints: Dict from feature (column index, or column name
+            for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
+            are free. A list with one entry of 1, -1 or 0 per feature also works.
+            No constrained feature gives the base model unchanged.
         estimator: Cloneable regressor with TabPFN's output_type and
             quantiles prediction arguments. Defaults to TabPFN (package or client).
         reference: Model of the constrained features given the free ones, which
@@ -331,8 +369,10 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
     features.
 
     Args:
-        monotone_constraints: One entry per feature: 1 increasing, -1 decreasing,
-            0 free. All zeros gives the base model unchanged.
+        monotone_constraints: Dict from feature (column index, or column name
+            for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
+            are free. A list with one entry of 1, -1 or 0 per feature also works.
+            No constrained feature gives the base model unchanged.
         estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
         reference: Model of the constrained features given the free ones, which
             sets the reference row: "ridge" or "gbm" (gradient boosting).

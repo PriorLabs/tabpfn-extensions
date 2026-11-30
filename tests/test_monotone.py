@@ -66,6 +66,20 @@ def test_classifier_is_monotone() -> None:
     np.testing.assert_array_equal(model.classes_, ["no", "yes"])
 
 
+def test_dict_constraints_match_list() -> None:
+    pd = pytest.importorskip("pandas")
+    X, y = _data(n=80)
+    knn = KNeighborsRegressor()
+    as_list = MonotoneTabPFNRegressor([1, -1, 0], knn).fit(X, y).predict(X)
+    as_dict = MonotoneTabPFNRegressor({0: 1, 1: -1}, knn).fit(X, y).predict(X)
+    np.testing.assert_array_equal(as_list, as_dict)
+    df = pd.DataFrame(X, columns=["a", "b", "c"])
+    named = MonotoneTabPFNRegressor({"a": 1, "b": -1}, knn).fit(df, y).predict(df)
+    np.testing.assert_array_equal(as_list, named)
+    with pytest.raises(ValueError, match="twice"):
+        MonotoneTabPFNRegressor({"a": 1, 0: 1}, knn).fit(df, y)
+
+
 def test_all_zero_constraints_give_the_base_model() -> None:
     X, y = _data(n=80)
     base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
@@ -139,6 +153,14 @@ def test_validation() -> None:
         MonotoneTabPFNRegressor([1, 0], knn).fit(X, y)
     with pytest.raises(ValueError, match="one entry"):
         MonotoneTabPFNRegressor([2, 0, 0], knn).fit(X, y)
+    for bad, match in [
+        ({0: 0}, "must be -1 or 1"),
+        ({0: 2}, "must be -1 or 1"),
+        ({3: 1}, "invalid feature"),
+        ({"a": 1}, "unknown feature"),
+    ]:
+        with pytest.raises(ValueError, match=match):
+            MonotoneTabPFNRegressor(bad, knn).fit(X, y)
     with pytest.raises(ValueError, match="reference"):
         MonotoneTabPFNRegressor([1, 0, 0], knn, reference="median").fit(X, y)
     X_const = X.copy()

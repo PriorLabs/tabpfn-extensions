@@ -9,7 +9,7 @@ a default risk in the debt of a borrower.
 from tabpfn_extensions import MonotoneTabPFNRegressor
 
 # Increasing in feature 0, decreasing in feature 2, free in the others.
-model = MonotoneTabPFNRegressor(monotone_constraints=[1, 0, -1, 0])
+model = MonotoneTabPFNRegressor(monotone_constraints={0: 1, 2: -1})
 model.fit(X_train, y_train)
 model.predict(X_test)
 model.predict(X_test, output_type="quantiles", quantiles=[0.1, 0.5, 0.9])
@@ -18,6 +18,10 @@ model.predict(X_test, output_type="quantiles", quantiles=[0.1, 0.5, 0.9])
 `MonotoneTabPFNClassifier` does the same for binary classification, with
 P(y = `classes_[1]`) monotone. Both work with the local TabPFN package and with the
 TabPFN client.
+
+`monotone_constraints` takes column names as keys when `X` is a DataFrame, for
+example `{"size": 1, "debt": -1}`. A list with one entry per feature (1, -1 or 0)
+also works, as in LightGBM.
 
 ## How it works
 
@@ -46,6 +50,6 @@ monotone too.
 - A missing value in a constrained feature takes the reference value.
 - If a constrained feature runs against its declared direction in the training data,
   `fit` warns. The constraint still holds, but accuracy can drop.
-- All zeros in `monotone_constraints` gives the base model unchanged.
+- With no constrained feature, the wrapper gives the base model unchanged.
 
 See [`examples/monotone/`](../../../examples/monotone/) for runnable scripts.
