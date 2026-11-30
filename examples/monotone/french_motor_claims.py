@@ -4,16 +4,20 @@ A policy that is insured for longer should not have fewer expected claims, all
 else equal. Plain TabPFN does not know this and can predict fewer claims for a
 longer exposure. MonotoneTabPFNRegressor makes the prediction nondecreasing in
 Exposure. The example compares the Poisson deviance on test policies and the share
-of decreasing steps along Exposure. The data is freMTPL2freq from OpenML, also
-used in scikit-learn's Poisson regression example. Results depend on the sample
-and model version.
+of decreasing steps along Exposure, and saves french_motor_monotone.png next to
+this file: the predictions along Exposure for the two test policies where plain
+TabPFN decreases most. The data is freMTPL2freq from OpenML, also used in
+scikit-learn's Poisson regression example. Results depend on the sample and model
+version.
 """
 
 from __future__ import annotations
 
 import os
 from collections.abc import Callable
+from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.datasets import fetch_openml
@@ -53,6 +57,55 @@ def decreasing_steps(
     return float((np.diff(curves, axis=0) < 0).mean())
 
 
+def plot(mono: MonotoneTabPFNRegressor, X: pd.DataFrame) -> None:
+    """Plain and monotone predictions along Exposure for the two rows of X where
+    plain TabPFN decreases most.
+    """
+    base = mono.estimator_
+    values = np.linspace(0.02, 1, 50)
+    sweep = pd.concat([X.assign(Exposure=v) for v in values], ignore_index=True)
+    plain = base.predict(sweep.to_numpy()).reshape(len(values), len(X))
+    monotone = mono.predict(sweep).reshape(len(values), len(X))
+    drop = np.clip(-np.diff(plain, axis=0), 0, None).sum(0)
+    grid = mono.grids_[0]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
+    for ax, i in zip(axes, np.argsort(drop)[::-1][:2], strict=True):
+        row = X.iloc[[i]]
+        at_grid = pd.concat([row.assign(Exposure=v) for v in grid])
+        ref = mono.reference_(row.to_numpy()[:, mono.free_])[0, 0]
+        ax.plot(values, plain[:, i], color="0.55", label="TabPFN")
+        ax.scatter(
+            grid,
+            base.predict(at_grid.to_numpy()),
+            color="0.55",
+            s=14,
+            zorder=3,
+            label="grid points the wrapper samples",
+        )
+        ax.plot(values, monotone[:, i], color="tab:blue", lw=2, label="monotone")
+        ax.scatter(
+            [ref],
+            mono.predict(row.assign(Exposure=ref)),
+            color="tab:orange",
+            s=40,
+            zorder=4,
+            label="reference value r(u)",
+        )
+        ax.set_xlabel("Exposure (years, constrained, increasing)")
+    axes[0].set_ylabel("expected claims")
+    fig.legend(
+        *axes[0].get_legend_handles_labels(),
+        loc="upper center",
+        ncol=4,
+        frameon=False,
+        fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    out = Path(__file__).with_name("french_motor_monotone.png")
+    fig.savefig(out, dpi=150)
+    print(f"Saved {out}")
+
+
 def main() -> None:
     fast = os.environ.get("FAST_TEST_MODE") == "1"
     X, y = load_policies(600 if fast else 3000, seed=0)
@@ -70,6 +123,7 @@ def main() -> None:
         dev = mean_poisson_deviance(y_test, pred)
         bad = decreasing_steps(model.predict, X_test.iloc[:20])
         print(f"{name:15s} Poisson deviance {dev:.4f}   decreasing steps: {bad:.1%}")
+    plot(mono, X_test.iloc[:40].reset_index(drop=True))
 
 
 if __name__ == "__main__":

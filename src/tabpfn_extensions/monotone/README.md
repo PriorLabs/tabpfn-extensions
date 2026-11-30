@@ -41,7 +41,7 @@ test Poisson deviance was lower (0.299 instead of 0.316).
 
 ## How it works
 
-![TabPFN and the monotone prediction along one feature](../../../examples/monotone/monotone_wrapper.png)
+![TabPFN and the monotone prediction along Exposure for two policies](../../../examples/monotone/french_motor_monotone.png)
 
 For each row, the wrapper:
 
