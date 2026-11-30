@@ -23,6 +23,22 @@ TabPFN client.
 example `{"size": 1, "debt": -1}`. A list with one entry per feature (1, -1 or 0)
 also works, as in LightGBM.
 
+## Example: French motor insurance
+
+[`french_motor_claims.py`](../../../examples/monotone/french_motor_claims.py) predicts
+claim counts on the French motor insurance data (freMTPL2freq, also used in
+scikit-learn's Poisson regression example). A policy that is insured for longer
+should not get fewer expected claims, so the prediction is constrained to increase in
+`Exposure`:
+
+```python
+model = MonotoneTabPFNRegressor({"Exposure": 1})
+```
+
+In one run on 2,250 training policies, plain TabPFN predicted fewer claims for a
+longer exposure in 29% of the steps along `Exposure`. The wrapper had none, and its
+test Poisson deviance was lower (0.299 instead of 0.316).
+
 ## How it works
 
 ![TabPFN and the monotone prediction along one feature](../../../examples/monotone/monotone_wrapper.png)
