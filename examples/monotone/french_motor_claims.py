@@ -38,7 +38,7 @@ def load_policies(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
     """Numeric features and claim counts of n random policies."""
     path = Path(get_data_home()) / "freMTPL2freq.arff"
     if not path.exists():
-        urlretrieve(DATA_URL, path)
+        urlretrieve(DATA_URL, path)  # noqa: S310 (fixed https URL)
     header, data = path.read_text().split("@data", 1)
     names = re.findall(r"@attribute\s+(\S+)", header, flags=re.IGNORECASE)
     df = pd.read_csv(io.StringIO(data), names=names, quotechar="'")
