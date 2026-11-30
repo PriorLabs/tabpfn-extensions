@@ -29,7 +29,7 @@ from scipy.optimize import nnls
 from scipy.stats import spearmanr
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.utils.validation import check_is_fitted
+from sklearn.utils.validation import check_is_fitted, column_or_1d
 
 from tabpfn_extensions.misc.sklearn_compat import validate_data
 from tabpfn_extensions.utils import TabPFNClassifier, TabPFNRegressor
@@ -284,7 +284,7 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNRegressor:
-        y = np.asarray(y, dtype=np.float64)
+        y = column_or_1d(y, dtype=np.float64, warn=True)
         self.y_mean_, self.y_scale_ = float(y.mean()), float(y.std()) + 1e-12
         self._fit(X, y, y, TabPFNRegressor)
         self.is_fitted_ = True
@@ -344,7 +344,7 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNClassifier:
-        y = np.asarray(y)
+        y = column_or_1d(y, warn=True)
         self.classes_ = np.unique(y)
         if len(self.classes_) != 2:
             raise ValueError("Only binary classification is supported.")

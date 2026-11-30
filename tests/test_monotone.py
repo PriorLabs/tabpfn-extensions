@@ -94,6 +94,19 @@ def test_missing_values_and_ties() -> None:
     assert np.isfinite(pred).all()
 
 
+def test_column_vector_y() -> None:
+    X, y = _data(n=80)
+    knn = KNeighborsRegressor()
+    with pytest.warns(UserWarning, match="column-vector"):
+        col = MonotoneTabPFNRegressor([1, 0, 0], knn).fit(X, y[:, None])
+    flat = MonotoneTabPFNRegressor([1, 0, 0], knn).fit(X, y)
+    np.testing.assert_array_equal(col.predict(X), flat.predict(X))
+    with pytest.warns(UserWarning, match="column-vector"):
+        MonotoneTabPFNClassifier([1, 0, 0], KNeighborsClassifier()).fit(
+            X, (y > 0)[:, None]
+        )
+
+
 def test_warns_on_declaration_against_the_data() -> None:
     X, y = _data()
     knn = KNeighborsRegressor()
