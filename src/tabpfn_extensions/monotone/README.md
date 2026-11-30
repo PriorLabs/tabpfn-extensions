@@ -1,0 +1,51 @@
+# Monotone constraints
+
+`MonotoneTabPFNRegressor` and `MonotoneTabPFNClassifier` make TabPFN's predictions
+monotone in features you choose, without retraining. Use them when a prediction must
+not go down (or up) as a feature grows, for example a price in the size of a house or
+a default risk in the debt of a borrower.
+
+```python
+from tabpfn_extensions import MonotoneTabPFNRegressor
+
+# Increasing in feature 0, decreasing in feature 2, free in the others.
+model = MonotoneTabPFNRegressor(monotone_constraints=[1, 0, -1, 0])
+model.fit(X_train, y_train)
+model.predict(X_test)
+model.predict(X_test, output_type="quantiles", quantiles=[0.1, 0.5, 0.9])
+```
+
+`MonotoneTabPFNClassifier` does the same for binary classification, with
+P(y = `classes_[1]`) monotone. Both work with the local TabPFN package and with the
+TabPFN client.
+
+## How it works
+
+![TabPFN and the monotone prediction along one feature](../../../examples/monotone/monotone_wrapper.png)
+
+For each row, the wrapper:
+
+1. Sets a **reference value** r(u) for the constrained features. It predicts them from
+   the free features u with a ridge regression (or gradient boosting) fit on the
+   training rows (orange dot).
+2. Asks TabPFN for the prediction at the reference row, and along a grid of values of
+   each constrained feature (grey dots).
+3. Fits a nondecreasing curve through these points (blue). The prediction is
+   TabPFN's prediction at the reference row plus the change along the fitted curves.
+
+The fitted curves depend only on the free features, so the prediction is monotone in
+each constrained feature for every row, also beyond the training range. Quantiles are
+TabPFN's quantiles at the reference row, shifted by the same change, so they are
+monotone too.
+
+## Notes
+
+- Cost: each prediction asks TabPFN for up to 1 + `n_grid` × K rows, K the number of
+  constrained features (16 per feature by default). Rows that share their free
+  features are asked once.
+- A missing value in a constrained feature takes the reference value.
+- If a constrained feature runs against its declared direction in the training data,
+  `fit` warns. The constraint still holds, but accuracy can drop.
+- All zeros in `monotone_constraints` gives the base model unchanged.
+
+See [`examples/monotone/`](../../../examples/monotone/) for runnable scripts.
