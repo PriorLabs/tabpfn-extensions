@@ -13,23 +13,35 @@ version.
 
 from __future__ import annotations
 
+import io
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
+from urllib.request import urlretrieve
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.datasets import fetch_openml
+from sklearn.datasets import get_data_home
 from sklearn.metrics import mean_poisson_deviance
 from sklearn.model_selection import train_test_split
 
 from tabpfn_extensions import MonotoneTabPFNRegressor, TabPFNRegressor
 
+# freMTPL2freq (OpenML data id 41214), read directly from openml.org: fetch_openml
+# fails while api.openml.org serves a certificate for another hostname.
+DATA_URL = "https://openml.org/data/v1/download/20649148/freMTPL2freq.arff"
+
 
 def load_policies(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
     """Numeric features and claim counts of n random policies."""
-    df = fetch_openml(data_id=41214, as_frame=True).frame
+    path = Path(get_data_home()) / "freMTPL2freq.arff"
+    if not path.exists():
+        urlretrieve(DATA_URL, path)
+    header, data = path.read_text().split("@data", 1)
+    names = re.findall(r"@attribute\s+(\S+)", header, flags=re.IGNORECASE)
+    df = pd.read_csv(io.StringIO(data), names=names, quotechar="'")
     df = df.sample(n, random_state=seed)
     X = pd.DataFrame(
         {
@@ -39,9 +51,7 @@ def load_policies(n: int, seed: int) -> tuple[pd.DataFrame, np.ndarray]:
             "VehAge": df["VehAge"].astype(float),
             "VehPower": df["VehPower"].astype(float),
             "LogDensity": np.log(df["Density"].astype(float)),
-            "Diesel": (df["VehGas"].astype(str).str.strip("'") == "Diesel").astype(
-                float
-            ),
+            "Diesel": (df["VehGas"] == "Diesel").astype(float),
         }
     )
     return X, df["ClaimNb"].astype(float).clip(upper=4).to_numpy()
