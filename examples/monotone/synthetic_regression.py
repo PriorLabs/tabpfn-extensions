@@ -36,12 +36,11 @@ def main() -> None:
     y = 0.5 * X[:, 0] + np.sin(2 * X[:, 1]) + X[:, 2] * X[:, 3]
     y = y + rng.normal(scale=0.5, size=len(y))
     X_train, X_test, y_train, y_test = train_test_split(X, y, random_state=0)
-    n_estimators = 1 if fast else 8
 
-    plain = TabPFNRegressor(n_estimators=n_estimators, random_state=0)
+    plain = TabPFNRegressor(random_state=0)
     mono = MonotoneTabPFNRegressor(
         [1, 0, 0, 0],
-        TabPFNRegressor(n_estimators=n_estimators, random_state=0),
+        TabPFNRegressor(random_state=0),
         n_grid=8 if fast else 16,
     )
     for name, model in [("TabPFN", plain), ("MonotoneTabPFN", mono)]:
