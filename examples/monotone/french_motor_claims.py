@@ -1,14 +1,11 @@
 """Claim counts that increase with exposure, on French motor insurance data.
 
 A policy that is insured for longer should not have fewer expected claims, all
-else equal. Plain TabPFN does not know this and can predict fewer claims for a
-longer exposure. MonotoneTabPFNRegressor makes the prediction nondecreasing in
-Exposure. The example compares the Poisson deviance on test policies and the share
-of decreasing steps along Exposure, and saves french_motor_monotone.png next to
-this file: the predictions along Exposure for the two test policies where plain
-TabPFN decreases most. The data is freMTPL2freq from OpenML, also used in
-scikit-learn's Poisson regression example. Results depend on the sample and model
-version.
+else equal. Plain TabPFN has no such constraint and can predict fewer claims
+for a longer exposure. MonotoneTabPFNRegressor guarantees predictions that are
+nondecreasing in Exposure. The example compares the Poisson deviance on
+held-out policies and the share of steps along an Exposure grid where the
+prediction decreases, and saves a figure to ``french_motor_monotone.png``.
 """
 
 from __future__ import annotations
