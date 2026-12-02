@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 from sklearn.base import clone
+from sklearn.compose import make_column_transformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.exceptions import NotFittedError
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import OneHotEncoder
 
 from tabpfn_extensions.monotone import (
     MonotoneTabPFNClassifier,
     MonotoneTabPFNRegressor,
 )
+from tabpfn_extensions.monotone.monotone import _Reference
 
 
 def _data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
@@ -18,6 +23,22 @@ def _data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
     X = rng.normal(size=(n, 3))
     y = X[:, 0] - X[:, 1] + np.sin(3 * X[:, 2]) + rng.normal(scale=1.0, size=n)
     return X, y
+
+
+def _string_data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """_data with feature 2 replaced by a string level that shifts y."""
+    X, y = _data(n, seed)
+    levels = np.array(["low", "mid", "high"])[np.digitize(X[:, 2], [-0.5, 0.5])]
+    X = X.astype(object)
+    X[:, 2] = levels
+    return X, y + 2 * (levels == "high")
+
+
+def _onehot_knn(column: int) -> object:
+    encode = make_column_transformer(
+        (OneHotEncoder(handle_unknown="ignore"), [column]), remainder="passthrough"
+    )
+    return make_pipeline(encode, KNeighborsRegressor(n_neighbors=3))
 
 
 def _sweep(X: np.ndarray, ks: list[int], n_values: int = 25) -> np.ndarray:
@@ -35,14 +56,12 @@ def _steps(pred: np.ndarray, n_values: int = 25) -> np.ndarray:
     return np.diff(np.asarray(pred).reshape(n_values, -1), axis=0)
 
 
-@pytest.mark.parametrize("reference", ["ridge", "gbm"])
-def test_regressor_is_monotone(reference: str) -> None:
+def test_regressor_is_monotone() -> None:
     X, y = _data()
     base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
     model = MonotoneTabPFNRegressor(
         KNeighborsRegressor(n_neighbors=3),
         monotone_constraints=[1, -1, 0],
-        reference=reference,
     ).fit(X, y)
     for k, sign in [(0, 1), (1, -1)]:
         Xs = _sweep(X[:20], [k])
@@ -155,6 +174,78 @@ def test_extreme_values_and_nan_free_features() -> None:
     assert len(R) == 1
 
 
+def test_string_free_feature() -> None:
+    X, y = _string_data()
+    model = MonotoneTabPFNRegressor(
+        _onehot_knn(2), monotone_constraints=[1, -1, 0]
+    ).fit(X, y)
+    rows = X[:20].copy()
+    rows[:3, 2] = "unseen"
+    for k, sign in [(0, 1), (1, -1)]:
+        assert (sign * _steps(model.predict(_sweep(rows, [k]))) >= 0).all()
+    pred = model.predict(X)
+    assert ((pred - y) ** 2).mean() < y.var()
+
+
+def test_numeric_looking_strings_and_nan_stay_categories() -> None:
+    X, y = _string_data()
+    X[:, 2] = np.select([X[:, 2] == "low", X[:, 2] == "mid"], ["01", "02"], "03")
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    rows = X[:4].copy()
+    rows[:, 2] = ["unknown", "nan", np.nan, "01"]
+    _, _, R, _ = model._scores(model._validate(rows))
+    assert len(R) == 4
+
+
+def test_reference_reads_string_categories() -> None:
+    X, y = _string_data()
+    X[:, 0] = X[:, 0] + 3.0 * (X[:, 2] == "high")
+    U = X[:20, 1:]
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    r = model.reference_(U)[:, 0]
+    high = U[:, 1] == "high"
+    assert r[high].mean() - r[~high].mean() > 1.0
+
+
+def test_warns_when_strings_are_left_out_of_the_reference() -> None:
+    X, y = _string_data(n=300)
+    X[:, 2] = [f"id{i}" for i in range(len(X))]
+    with pytest.warns(UserWarning, match="features 2 have more than 255"):
+        MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+            X, y
+        )
+
+
+def test_none_and_pd_na_count_as_missing_next_to_strings() -> None:
+    X, y = _string_data()
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0])
+    model.fit(X, y)
+    rows = X[:3].copy()
+    rows[:, 0] = [None, pd.NA, np.nan]
+    pred = model.predict(rows)
+    at_ref = rows.copy()
+    at_ref[:, 0] = model.reference_(rows[:, 1:])[:, 0]
+    np.testing.assert_allclose(pred, model.predict(at_ref))
+    U = X[:, 1:].copy()
+    U[:5, 0], U[5:10, 0] = None, pd.NA
+    reference = _Reference(seed=0).fit(U, X[:, :1].astype(float))
+    assert reference.numeric == [True, False]
+
+
+def test_dataframe_with_string_column() -> None:
+    X, y = _string_data()
+    df = pd.DataFrame(X, columns=["a", "b", "level"]).astype({"a": float, "b": float})
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints={"a": 1}).fit(
+        df, y
+    )
+    sweep = pd.DataFrame(_sweep(X[:20], [0]), columns=df.columns)
+    assert (_steps(model.predict(sweep)) >= 0).all()
+
+
 def test_validation() -> None:
     X, y = _data(n=50)
     knn = KNeighborsRegressor()
@@ -170,14 +261,16 @@ def test_validation() -> None:
     ]:
         with pytest.raises(ValueError, match=match):
             MonotoneTabPFNRegressor(knn, monotone_constraints=bad).fit(X, y)
-    with pytest.raises(ValueError, match="reference"):
-        MonotoneTabPFNRegressor(
-            knn, monotone_constraints=[1, 0, 0], reference="median"
-        ).fit(X, y)
     X_const = X.copy()
     X_const[:, 0] = 1.0
     with pytest.raises(ValueError, match="two values"):
         MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(X_const, y)
+    X_str = X.astype(object)
+    X_str[:, 0] = np.where(X[:, 0] > 0, "pos", "neg")
+    with pytest.raises(ValueError, match="must be numeric"):
+        MonotoneTabPFNRegressor(_onehot_knn(0), monotone_constraints=[1, 0, 0]).fit(
+            X_str, y
+        )
     with pytest.raises(ValueError, match="binary"):
         MonotoneTabPFNClassifier(
             KNeighborsClassifier(), monotone_constraints=[1, 0, 0]
@@ -214,6 +307,14 @@ def test_tabpfn_regressor_quantiles(tabpfn_regressor) -> None:
     for qi in q:
         assert (_steps(qi, 8) >= 0).all()
     assert (q[1] >= q[0]).all()
+
+
+def test_tabpfn_regressor_string_free_feature(tabpfn_regressor) -> None:
+    X, y = _string_data(n=80)
+    model = MonotoneTabPFNRegressor(
+        tabpfn_regressor, monotone_constraints=[1, 0, 0], n_grid=6
+    ).fit(X, y)
+    assert (_steps(model.predict(_sweep(X[:4], [0], n_values=8)), 8) >= 0).all()
 
 
 def test_tabpfn_classifier(tabpfn_classifier) -> None:
