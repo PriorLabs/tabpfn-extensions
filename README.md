@@ -35,6 +35,7 @@ pip install "tabpfn-extensions[all] @ git+https://github.com/PriorLabs/tabpfn-ex
 
 - **interpretability**: Explain TabPFN predictions with SHAP values and feature selection
 - **many_class**: Handle classification problems with more classes than your TabPFN checkpoint supports
+- **monotone**: Predictions that are monotone in chosen features, without retraining
 - **unsupervised**: Data generation and outlier detection
 - **embedding**: Get TabPFN's internal dense sample embeddings
 - **image**: Put pictures in the table: declared image columns, holding file paths, base64, bytes or PIL images, become frozen DINOv3 features before TabPFN sees them
@@ -75,6 +76,7 @@ Runnable scripts and notebooks for extensions and general use cases live in the 
 - [`image/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/image) — pictures as columns, embedded by a frozen DINOv3 and reduced by PCA
 - [`interpretability/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/interpretability) — SHAP values, partial dependence plots, feature selection
 - [`many_class/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/many_class) — classification with more classes than your checkpoint supports
+- [`monotone/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/monotone) — predictions monotone in chosen features
 - [`predictive_distribution/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/predictive_distribution) — visualize the full predictive distribution from `TabPFNRegressor` and derive point estimates / credible intervals
 - [`pval_crt/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/pval_crt) — statistical feature relevance testing
 - [`survival/`](https://github.com/PriorLabs/tabpfn-extensions/tree/main/examples/survival) — survival analysis
@@ -92,6 +94,7 @@ In-depth guides for selected extensions are available on [docs.priorlabs.ai](htt
 Some extensions ship a dedicated README alongside their source code:
 
 - [`interpretability/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/interpretability/README.md)
+- [`monotone/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/monotone/README.md)
 - [`pval_crt/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/pval_crt/README.md)
 - [`tabebm/`](https://github.com/PriorLabs/tabpfn-extensions/blob/main/src/tabpfn_extensions/tabebm/README.md)
 
