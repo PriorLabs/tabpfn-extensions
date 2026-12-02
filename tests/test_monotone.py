@@ -42,7 +42,9 @@ def test_regressor_is_monotone(reference: str) -> None:
     X, y = _data()
     base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
     model = MonotoneTabPFNRegressor(
-        [1, -1, 0], KNeighborsRegressor(n_neighbors=3), reference=reference
+        KNeighborsRegressor(n_neighbors=3),
+        monotone_constraints=[1, -1, 0],
+        reference=reference,
     ).fit(X, y)
     for k, sign in [(0, 1), (1, -1)]:
         Xs = _sweep(X[:20], [k])
@@ -56,7 +58,9 @@ def test_regressor_is_monotone(reference: str) -> None:
 def test_classifier_is_monotone() -> None:
     X, y = _data()
     labels = np.where(y > 0, "yes", "no")
-    model = MonotoneTabPFNClassifier([1, 0, 0], KNeighborsClassifier(n_neighbors=5))
+    model = MonotoneTabPFNClassifier(
+        KNeighborsClassifier(n_neighbors=5), monotone_constraints=[1, 0, 0]
+    )
     model.fit(X, labels)
     Xs = _sweep(X[:20], [0])
     proba = model.predict_proba(Xs)
@@ -70,23 +74,39 @@ def test_dict_constraints_match_list() -> None:
     pd = pytest.importorskip("pandas")
     X, y = _data(n=80)
     knn = KNeighborsRegressor()
-    as_list = MonotoneTabPFNRegressor([1, -1, 0], knn).fit(X, y).predict(X)
-    as_dict = MonotoneTabPFNRegressor({0: 1, 1: -1}, knn).fit(X, y).predict(X)
+    as_list = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, -1, 0])
+        .fit(X, y)
+        .predict(X)
+    )
+    as_dict = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints={0: 1, 1: -1})
+        .fit(X, y)
+        .predict(X)
+    )
     np.testing.assert_array_equal(as_list, as_dict)
     df = pd.DataFrame(X, columns=["a", "b", "c"])
-    named = MonotoneTabPFNRegressor({"a": 1, "b": -1}, knn).fit(df, y).predict(df)
+    named = (
+        MonotoneTabPFNRegressor(knn, monotone_constraints={"a": 1, "b": -1})
+        .fit(df, y)
+        .predict(df)
+    )
     np.testing.assert_array_equal(as_list, named)
     with pytest.raises(ValueError, match="twice"):
-        MonotoneTabPFNRegressor({"a": 1, 0: 1}, knn).fit(df, y)
+        MonotoneTabPFNRegressor(knn, monotone_constraints={"a": 1, 0: 1}).fit(df, y)
 
 
 def test_all_zero_constraints_give_the_base_model() -> None:
     X, y = _data(n=80)
     base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
-    model = MonotoneTabPFNRegressor([0, 0, 0], KNeighborsRegressor(n_neighbors=3))
+    model = MonotoneTabPFNRegressor(
+        KNeighborsRegressor(n_neighbors=3), monotone_constraints=[0, 0, 0]
+    )
     np.testing.assert_array_equal(model.fit(X, y).predict(X), base.predict(X))
     base_c = KNeighborsClassifier().fit(X, y > 0)
-    model_c = MonotoneTabPFNClassifier([0, 0, 0], KNeighborsClassifier())
+    model_c = MonotoneTabPFNClassifier(
+        KNeighborsClassifier(), monotone_constraints=[0, 0, 0]
+    )
     model_c.fit(X, y > 0)
     np.testing.assert_array_equal(model_c.predict_proba(X), base_c.predict_proba(X))
 
@@ -98,7 +118,7 @@ def test_missing_values_and_ties() -> None:
     X[rng.random(50) < 0.1, 1] = np.nan
     X[rng.random(50) < 0.1, 2] = np.nan
     base = HistGradientBoostingRegressor(max_iter=20)  # accepts NaN in free features
-    model = MonotoneTabPFNRegressor([1, -1, 0], base, n_grid=8)
+    model = MonotoneTabPFNRegressor(base, monotone_constraints=[1, -1, 0], n_grid=8)
     model.fit(X, y)
     assert len(model.grids_[0]) == 8
     rows = np.nan_to_num(X[:10], nan=0.0)
@@ -112,19 +132,21 @@ def test_column_vector_y() -> None:
     X, y = _data(n=80)
     knn = KNeighborsRegressor()
     with pytest.warns(UserWarning, match="column-vector"):
-        col = MonotoneTabPFNRegressor([1, 0, 0], knn).fit(X, y[:, None])
-    flat = MonotoneTabPFNRegressor([1, 0, 0], knn).fit(X, y)
+        col = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(
+            X, y[:, None]
+        )
+    flat = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(X, y)
     np.testing.assert_array_equal(col.predict(X), flat.predict(X))
     with pytest.warns(UserWarning, match="column-vector"):
-        MonotoneTabPFNClassifier([1, 0, 0], KNeighborsClassifier()).fit(
-            X, (y > 0)[:, None]
-        )
+        MonotoneTabPFNClassifier(
+            KNeighborsClassifier(), monotone_constraints=[1, 0, 0]
+        ).fit(X, (y > 0)[:, None])
 
 
 def test_extreme_values_and_nan_free_features() -> None:
     X, y = _data(n=80)
     base = HistGradientBoostingRegressor(max_iter=20)
-    model = MonotoneTabPFNRegressor([1, -1, 0], base).fit(X, y)
+    model = MonotoneTabPFNRegressor(base, monotone_constraints=[1, -1, 0]).fit(X, y)
     rows = np.array([[1e308, -1e308, 0.0], [-1e308, 1e308, 0.0]])
     pred = model.predict(rows)
     assert np.isfinite(pred).all()
@@ -138,11 +160,11 @@ def test_extreme_values_and_nan_free_features() -> None:
 def test_warns_on_declaration_against_the_data() -> None:
     X, y = _data()
     knn = KNeighborsRegressor()
-    with pytest.warns(UserWarning, match="Feature 0 is declared decreasing"):
-        MonotoneTabPFNRegressor([-1, 0, 0], knn).fit(X, y)
+    with pytest.warns(UserWarning, match="Feature 0 is constrained to be decreasing"):
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[-1, 0, 0]).fit(X, y)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        MonotoneTabPFNRegressor([1, -1, 0], knn).fit(X, y)
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, -1, 0]).fit(X, y)
     assert not [w for w in caught if "declared" in str(w.message)]
 
 
@@ -150,9 +172,9 @@ def test_validation() -> None:
     X, y = _data(n=50)
     knn = KNeighborsRegressor()
     with pytest.raises(ValueError, match="one entry"):
-        MonotoneTabPFNRegressor([1, 0], knn).fit(X, y)
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0]).fit(X, y)
     with pytest.raises(ValueError, match="one entry"):
-        MonotoneTabPFNRegressor([2, 0, 0], knn).fit(X, y)
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[2, 0, 0]).fit(X, y)
     for bad, match in [
         ({0: 0}, "must be -1 or 1"),
         ({0: 2}, "must be -1 or 1"),
@@ -160,25 +182,29 @@ def test_validation() -> None:
         ({"a": 1}, "unknown feature"),
     ]:
         with pytest.raises(ValueError, match=match):
-            MonotoneTabPFNRegressor(bad, knn).fit(X, y)
+            MonotoneTabPFNRegressor(knn, monotone_constraints=bad).fit(X, y)
     with pytest.raises(ValueError, match="reference"):
-        MonotoneTabPFNRegressor([1, 0, 0], knn, reference="median").fit(X, y)
+        MonotoneTabPFNRegressor(
+            knn, monotone_constraints=[1, 0, 0], reference="median"
+        ).fit(X, y)
     X_const = X.copy()
     X_const[:, 0] = 1.0
     with pytest.raises(ValueError, match="two values"):
-        MonotoneTabPFNRegressor([1, 0, 0], knn).fit(X_const, y)
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).fit(X_const, y)
     with pytest.raises(ValueError, match="binary"):
-        MonotoneTabPFNClassifier([1, 0, 0], KNeighborsClassifier()).fit(
-            X, np.arange(len(X)) % 3
-        )
+        MonotoneTabPFNClassifier(
+            KNeighborsClassifier(), monotone_constraints=[1, 0, 0]
+        ).fit(X, np.arange(len(X)) % 3)
     with pytest.raises(NotFittedError):
-        MonotoneTabPFNRegressor([1, 0, 0], knn).predict(X)
+        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0]).predict(X)
 
 
 def test_clone_keeps_params_and_leaves_estimator_unfitted() -> None:
     X, y = _data(n=50)
     knn = KNeighborsRegressor()
-    model = MonotoneTabPFNRegressor([1, 0, 0], knn, n_grid=8).fit(X, y)
+    model = MonotoneTabPFNRegressor(knn, monotone_constraints=[1, 0, 0], n_grid=8).fit(
+        X, y
+    )
     assert not hasattr(knn, "n_features_in_")
     params = clone(model).get_params()
     assert params["monotone_constraints"] == [1, 0, 0]
@@ -187,7 +213,9 @@ def test_clone_keeps_params_and_leaves_estimator_unfitted() -> None:
 
 def test_tabpfn_regressor_quantiles(tabpfn_regressor) -> None:
     X, y = _data(n=80)
-    model = MonotoneTabPFNRegressor([1, 0, 0], tabpfn_regressor, n_grid=6)
+    model = MonotoneTabPFNRegressor(
+        tabpfn_regressor, monotone_constraints=[1, 0, 0], n_grid=6
+    )
     model.fit(X, y)
     Xs = _sweep(X[:4], [0], n_values=8)
     mean = model.predict(Xs)
@@ -203,7 +231,9 @@ def test_tabpfn_regressor_quantiles(tabpfn_regressor) -> None:
 
 def test_tabpfn_classifier(tabpfn_classifier) -> None:
     X, y = _data(n=80)
-    model = MonotoneTabPFNClassifier([0, -1, 0], tabpfn_classifier, n_grid=6)
+    model = MonotoneTabPFNClassifier(
+        tabpfn_classifier, monotone_constraints=[0, -1, 0], n_grid=6
+    )
     model.fit(X, (y > 0).astype(int))
     p = model.predict_proba(_sweep(X[:4], [1], n_values=8))[:, 1]
     assert (_steps(p, 8) <= 0).all()

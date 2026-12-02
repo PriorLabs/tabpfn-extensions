@@ -1,4 +1,6 @@
-"""Monotone constraints on a fitted TabPFN, without retraining.
+"""A wrapper that makes a pretrained TabPFN monotone in chosen features.
+
+The base model's weights are not changed; the wrapper only queries it.
 
 Let u be a row's free features and m its constrained ones, with directions s_k.
 The prediction is
@@ -198,9 +200,9 @@ class _Reference:
 class _MonotoneBase(BaseEstimator):
     def __init__(
         self,
-        monotone_constraints: MonotoneConstraints,
         estimator: Any = None,
         *,
+        monotone_constraints: MonotoneConstraints,
         reference: Literal["ridge", "gbm"] = "ridge",
         n_grid: int = 16,
         random_state: int = 0,
@@ -234,9 +236,11 @@ class _MonotoneBase(BaseEstimator):
             rho, p = spearmanr(m[ok], target[ok])
             if sign * rho < 0 and p < 0.05:
                 warnings.warn(
-                    f"Feature {j} is declared {'in' if sign > 0 else 'de'}creasing, "
-                    f"but runs the other way in the training data (Spearman "
-                    f"{rho:.2f}). The constraint holds, but accuracy may drop.",
+                    f"Feature {j} is constrained to be "
+                    f"{'in' if sign > 0 else 'de'}creasing, but its overall "
+                    f"correlation with the target is {rho:.2f} (Spearman). Other "
+                    f"features can cause this. If the direction is wrong, the "
+                    f"constraint still holds but accuracy may drop.",
                     UserWarning,
                     stacklevel=3,
                 )
@@ -306,12 +310,12 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     """TabPFN regression, monotone in the constrained features.
 
     Args:
+        estimator: Cloneable regressor with TabPFN's output_type and
+            quantiles prediction arguments. Defaults to TabPFN (package or client).
         monotone_constraints: Dict from feature (column index, or column name
             for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
             are free. A list with one entry of 1, -1 or 0 per feature also works.
             No constrained feature gives the base model unchanged.
-        estimator: Cloneable regressor with TabPFN's output_type and
-            quantiles prediction arguments. Defaults to TabPFN (package or client).
         reference: Model of the constrained features given the free ones, which
             sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is
@@ -369,11 +373,11 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
     features.
 
     Args:
+        estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
         monotone_constraints: Dict from feature (column index, or column name
             for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
             are free. A list with one entry of 1, -1 or 0 per feature also works.
             No constrained feature gives the base model unchanged.
-        estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
         reference: Model of the constrained features given the free ones, which
             sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is

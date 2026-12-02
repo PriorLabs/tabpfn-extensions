@@ -6,6 +6,7 @@ for a longer exposure. MonotoneTabPFNRegressor guarantees predictions that are
 nondecreasing in Exposure. The example compares the Poisson deviance on
 held-out policies and the share of steps along an Exposure grid where the
 prediction decreases, and saves a figure to ``french_motor_monotone.png``.
+The figure needs matplotlib: ``uv sync --group examples``.
 """
 
 from __future__ import annotations
@@ -122,8 +123,8 @@ def main() -> None:
 
     plain = TabPFNRegressor(random_state=0)
     mono = MonotoneTabPFNRegressor(
-        {"Exposure": 1},
         TabPFNRegressor(random_state=0),
+        monotone_constraints={"Exposure": 1},
         n_grid=8 if fast else 16,
     )
     for name, model in [("TabPFN", plain), ("MonotoneTabPFN", mono)]:

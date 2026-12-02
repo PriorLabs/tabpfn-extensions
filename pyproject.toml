@@ -125,6 +125,8 @@ examples = [
     # Only used by interpretability/decoder_readout_example.py for the 2D
     # embedding projection; the example falls back to PCA when it is absent.
     "umap-learn>=0.5.0",
+    # Only used by monotone/french_motor_claims.py for its figure.
+    "matplotlib>=3.8.4",
 ]
 
 [tool.uv]

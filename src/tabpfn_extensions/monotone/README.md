@@ -32,7 +32,7 @@ should not get fewer expected claims, so the prediction is constrained to increa
 `Exposure`:
 
 ```python
-model = MonotoneTabPFNRegressor({"Exposure": 1})
+model = MonotoneTabPFNRegressor(monotone_constraints={"Exposure": 1})
 ```
 
 In one run on 2,250 training policies, plain TabPFN predicted fewer claims for a
