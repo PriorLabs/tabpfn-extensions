@@ -201,31 +201,27 @@ def test_numeric_looking_strings_and_nan_stay_categories() -> None:
     assert len(R) == 4
 
 
-def test_gbm_reference_reads_string_categories() -> None:
+def test_reference_reads_string_categories() -> None:
     X, y = _string_data()
     X[:, 0] = X[:, 0] + 3.0 * (X[:, 2] == "high")
     U = X[:20, 1:]
-    for reference, varies in [("gbm", True), ("ridge", False)]:
+    for reference in ["gbm", "ridge"]:
         model = MonotoneTabPFNRegressor(
             _onehot_knn(2), monotone_constraints=[1, 0, 0], reference=reference
         ).fit(X, y)
         r = model.reference_(U)[:, 0]
         high = U[:, 1] == "high"
-        assert (r[high].mean() - r[~high].mean() > 1.0) == varies
+        assert r[high].mean() - r[~high].mean() > 1.0
 
 
 def test_warns_when_strings_are_left_out_of_the_reference() -> None:
-    X, y = _string_data()
-    with pytest.warns(UserWarning, match="features 2 are left out.*reference='gbm'"):
-        MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
-            X, y
-        )
     X, y = _string_data(n=300)
     X[:, 2] = [f"id{i}" for i in range(len(X))]
-    with pytest.warns(UserWarning, match="more than 255"):
-        MonotoneTabPFNRegressor(
-            _onehot_knn(2), monotone_constraints=[1, 0, 0], reference="gbm"
-        ).fit(X, y)
+    for reference in ["ridge", "gbm"]:
+        with pytest.warns(UserWarning, match="features 2 have more than 255"):
+            MonotoneTabPFNRegressor(
+                _onehot_knn(2), monotone_constraints=[1, 0, 0], reference=reference
+            ).fit(X, y)
 
 
 def test_dataframe_with_string_column() -> None:

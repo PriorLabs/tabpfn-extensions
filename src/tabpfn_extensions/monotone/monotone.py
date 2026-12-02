@@ -9,8 +9,8 @@ The prediction is
 
 - r(u) is a reference value of m that reads only u: a ridge or boosted regression
   of m on u, fit on the training rows (the median where u does not predict m_k).
-  The ridge reads only numeric free features; the boosted model also reads the
-  others as categories.
+  Non-numeric free features enter the ridge one-hot encoded and the boosted model
+  as categories.
 - a(u) is the base model's score at the reference row (u, r(u)).
 - I_k(.; u) is a nondecreasing cubic I-spline, fit by non-negative least squares to
   s_k times the base model's scores along a grid of m_k at the reference row.
@@ -45,7 +45,7 @@ _REF_MIN_R2 = 0.1
 _WEIGHT_FLOOR = 1e-4
 _SPLINE_SUBDIV = 16
 _EPS = 1e-6
-_GBM_MAX_LEVELS = 255  # HistGradientBoostingRegressor's category limit
+_MAX_LEVELS = 255  # HistGradientBoostingRegressor's category limit
 
 MonotoneConstraints = Mapping[int | str, Literal[-1, 1]] | Sequence[Literal[-1, 0, 1]]
 
@@ -190,9 +190,9 @@ class _Reference:
     """r(u): per constrained feature, a regression on u, or the median.
 
     A feature takes its median where a fit on one half of its training rows explains
-    at most _REF_MIN_R2 of its variance on the other half. Non-numeric features are
-    categories for "gbm" (unless they have more levels than its bins) and left out
-    for "ridge".
+    at most _REF_MIN_R2 of its variance on the other half. Non-numeric features with
+    at most _MAX_LEVELS levels are one-hot for "ridge" and categories for "gbm";
+    others are left out.
     """
 
     def __init__(self, kind: str, seed: int) -> None:
@@ -203,12 +203,11 @@ class _Reference:
         self.models = {}
         self.numeric = [_is_numeric(u) for u in U.T]
         self.levels = {}
-        if self.kind == "gbm":
-            for i in np.flatnonzero(~np.array(self.numeric, dtype=bool)):
-                u = U[:, i]
-                levels = np.unique(u[~pd.isna(u)].astype(str))
-                if len(levels) <= _GBM_MAX_LEVELS:
-                    self.levels[i] = {v: c for c, v in enumerate(levels)}
+        for i in np.flatnonzero(~np.array(self.numeric, dtype=bool)):
+            u = U[:, i]
+            levels = np.unique(u[~pd.isna(u)].astype(str))
+            if len(levels) <= _MAX_LEVELS:
+                self.levels[i] = {v: c for c, v in enumerate(levels)}
         self.left_out = [
             i for i, ok in enumerate(self.numeric) if not ok and i not in self.levels
         ]
@@ -233,20 +232,19 @@ class _Reference:
         return out
 
     def _design(self, U: np.ndarray) -> np.ndarray:
-        """Numeric free features as floats, then category codes (NaN if missing or
-        unseen).
+        """Numeric free features as floats, then each category column as codes
+        (gbm; NaN if missing or unseen) or one-hot (ridge; all zero then).
         """
-        numeric = U[:, np.array(self.numeric, dtype=bool)].astype(np.float64)
-        codes = [
-            [
-                np.nan if pd.isna(v) else self.levels[i].get(str(v), np.nan)
-                for v in U[:, i]
-            ]
-            for i in self.levels
-        ]
-        return np.concatenate(
-            [numeric, np.array(codes, dtype=np.float64).T.reshape(len(U), -1)], 1
-        )
+        cols = [U[:, np.array(self.numeric, dtype=bool)].astype(np.float64)]
+        for i, index in self.levels.items():
+            codes = np.array(
+                [np.nan if pd.isna(v) else index.get(str(v), np.nan) for v in U[:, i]]
+            )
+            if self.kind == "gbm":
+                cols.append(codes[:, None])
+            else:
+                cols.append((codes[:, None] == np.arange(len(index))).astype(float))
+        return np.concatenate(cols, 1)
 
     def _model(self) -> Any:
         if self.kind == "ridge":
@@ -314,14 +312,10 @@ class _MonotoneBase(BaseEstimator):
             names = getattr(self, "feature_names_in_", None)
             cols = self.free_[self.reference_.left_out]
             listed = ", ".join(str(names[j] if names is not None else j) for j in cols)
-            hint = (
-                "Pass reference='gbm' to use them."
-                if self.reference == "ridge"
-                else f"They have more than {_GBM_MAX_LEVELS} distinct values."
-            )
             warnings.warn(
-                f"Non-numeric features {listed} are left out of the reference model "
-                f"(the base model still uses them). {hint}",
+                f"Non-numeric features {listed} have more than {_MAX_LEVELS} distinct "
+                f"values and are left out of the reference model (the base model "
+                f"still uses them).",
                 UserWarning,
                 stacklevel=3,
             )
