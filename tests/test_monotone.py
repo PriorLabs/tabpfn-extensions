@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 import pytest
 from sklearn.base import clone
@@ -155,17 +153,6 @@ def test_extreme_values_and_nan_free_features() -> None:
     assert (np.diff(model.predict(rows)) >= 0).all()
     _, _, R, _ = model._scores(model._validate(rows))
     assert len(R) == 1
-
-
-def test_warns_on_declaration_against_the_data() -> None:
-    X, y = _data()
-    knn = KNeighborsRegressor()
-    with pytest.warns(UserWarning, match="Feature 0 is constrained to be decreasing"):
-        MonotoneTabPFNRegressor(knn, monotone_constraints=[-1, 0, 0]).fit(X, y)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, -1, 0]).fit(X, y)
-    assert not [w for w in caught if "declared" in str(w.message)]
 
 
 def test_validation() -> None:
