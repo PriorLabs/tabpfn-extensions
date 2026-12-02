@@ -55,14 +55,12 @@ def _steps(pred: np.ndarray, n_values: int = 25) -> np.ndarray:
     return np.diff(np.asarray(pred).reshape(n_values, -1), axis=0)
 
 
-@pytest.mark.parametrize("reference", ["ridge", "gbm"])
-def test_regressor_is_monotone(reference: str) -> None:
+def test_regressor_is_monotone() -> None:
     X, y = _data()
     base = KNeighborsRegressor(n_neighbors=3).fit(X, y)
     model = MonotoneTabPFNRegressor(
         KNeighborsRegressor(n_neighbors=3),
         monotone_constraints=[1, -1, 0],
-        reference=reference,
     ).fit(X, y)
     for k, sign in [(0, 1), (1, -1)]:
         Xs = _sweep(X[:20], [k])
@@ -175,11 +173,10 @@ def test_extreme_values_and_nan_free_features() -> None:
     assert len(R) == 1
 
 
-@pytest.mark.parametrize("reference", ["ridge", "gbm"])
-def test_string_free_feature(reference: str) -> None:
+def test_string_free_feature() -> None:
     X, y = _string_data()
     model = MonotoneTabPFNRegressor(
-        _onehot_knn(2), monotone_constraints=[1, -1, 0], reference=reference
+        _onehot_knn(2), monotone_constraints=[1, -1, 0]
     ).fit(X, y)
     rows = X[:20].copy()
     rows[:3, 2] = "unseen"
@@ -205,23 +202,21 @@ def test_reference_reads_string_categories() -> None:
     X, y = _string_data()
     X[:, 0] = X[:, 0] + 3.0 * (X[:, 2] == "high")
     U = X[:20, 1:]
-    for reference in ["gbm", "ridge"]:
-        model = MonotoneTabPFNRegressor(
-            _onehot_knn(2), monotone_constraints=[1, 0, 0], reference=reference
-        ).fit(X, y)
-        r = model.reference_(U)[:, 0]
-        high = U[:, 1] == "high"
-        assert r[high].mean() - r[~high].mean() > 1.0
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    r = model.reference_(U)[:, 0]
+    high = U[:, 1] == "high"
+    assert r[high].mean() - r[~high].mean() > 1.0
 
 
 def test_warns_when_strings_are_left_out_of_the_reference() -> None:
     X, y = _string_data(n=300)
     X[:, 2] = [f"id{i}" for i in range(len(X))]
-    for reference in ["ridge", "gbm"]:
-        with pytest.warns(UserWarning, match="features 2 have more than 255"):
-            MonotoneTabPFNRegressor(
-                _onehot_knn(2), monotone_constraints=[1, 0, 0], reference=reference
-            ).fit(X, y)
+    with pytest.warns(UserWarning, match="features 2 have more than 255"):
+        MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+            X, y
+        )
 
 
 def test_dataframe_with_string_column() -> None:
@@ -249,10 +244,6 @@ def test_validation() -> None:
     ]:
         with pytest.raises(ValueError, match=match):
             MonotoneTabPFNRegressor(knn, monotone_constraints=bad).fit(X, y)
-    with pytest.raises(ValueError, match="reference"):
-        MonotoneTabPFNRegressor(
-            knn, monotone_constraints=[1, 0, 0], reference="median"
-        ).fit(X, y)
     X_const = X.copy()
     X_const[:, 0] = 1.0
     with pytest.raises(ValueError, match="two values"):

@@ -7,10 +7,9 @@ The prediction is
 
     f(x) = a(u) + sum_k s_k [I_k(m_k; u) - I_k(r_k(u); u)]
 
-- r(u) is a reference value of m that reads only u: a ridge or boosted regression
-  of m on u, fit on the training rows (the median where u does not predict m_k).
-  Non-numeric free features enter the ridge one-hot encoded and the boosted model
-  as categories.
+- r(u) is a reference value of m that reads only u: a ridge regression of m on u,
+  fit on the training rows (the median where u does not predict m_k). Non-numeric
+  free features enter the ridge one-hot encoded.
 - a(u) is the base model's score at the reference row (u, r(u)).
 - I_k(.; u) is a nondecreasing cubic I-spline, fit by non-negative least squares to
   s_k times the base model's scores along a grid of m_k at the reference row.
@@ -34,7 +33,6 @@ import pandas as pd
 from scipy.interpolate import BSpline
 from scipy.optimize import nnls
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
-from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.utils.validation import check_is_fitted, column_or_1d
 
 from tabpfn_extensions.misc.sklearn_compat import validate_data
@@ -45,7 +43,7 @@ _REF_MIN_R2 = 0.1
 _WEIGHT_FLOOR = 1e-4
 _SPLINE_SUBDIV = 16
 _EPS = 1e-6
-_MAX_LEVELS = 255  # HistGradientBoostingRegressor's category limit
+_MAX_LEVELS = 255  # levels one-hot encoded per non-numeric free feature
 
 MonotoneConstraints = Mapping[int | str, Literal[-1, 1]] | Sequence[Literal[-1, 0, 1]]
 
@@ -191,12 +189,11 @@ class _Reference:
 
     A feature takes its median where a fit on one half of its training rows explains
     at most _REF_MIN_R2 of its variance on the other half. Non-numeric features with
-    at most _MAX_LEVELS levels are one-hot for "ridge" and categories for "gbm";
-    others are left out.
+    at most _MAX_LEVELS levels enter one-hot encoded; others are left out.
     """
 
-    def __init__(self, kind: str, seed: int) -> None:
-        self.kind, self.seed = kind, seed
+    def __init__(self, seed: int) -> None:
+        self.seed = seed
 
     def fit(self, U: np.ndarray, M: np.ndarray) -> _Reference:
         self.median = np.nanmedian(M, 0)
@@ -218,11 +215,11 @@ class _Reference:
             ok = ~np.isnan(M[:, k])
             Uk, mk = U[ok], M[ok, k]
             half = np.random.default_rng(self.seed).permutation(len(mk)) < len(mk) // 2
-            pred = self._model().fit(Uk[half], mk[half]).predict(Uk[~half])
+            pred = _Ridge().fit(Uk[half], mk[half]).predict(Uk[~half])
             held = mk[~half]
             r2 = 1 - ((held - pred) ** 2).mean() / max(held.var(), 1e-12)
             if r2 > _REF_MIN_R2:
-                self.models[k] = self._model().fit(Uk, mk)
+                self.models[k] = _Ridge().fit(Uk, mk)
         return self
 
     def __call__(self, U: np.ndarray) -> np.ndarray:
@@ -232,29 +229,16 @@ class _Reference:
         return out
 
     def _design(self, U: np.ndarray) -> np.ndarray:
-        """Numeric free features as floats, then each category column as codes
-        (gbm; NaN if missing or unseen) or one-hot (ridge; all zero then).
+        """Numeric free features as floats, then each category column one-hot
+        (all zero if missing or unseen).
         """
         cols = [U[:, np.array(self.numeric, dtype=bool)].astype(np.float64)]
         for i, index in self.levels.items():
             codes = np.array(
-                [np.nan if pd.isna(v) else index.get(str(v), np.nan) for v in U[:, i]]
+                [-1 if pd.isna(v) else index.get(str(v), -1) for v in U[:, i]]
             )
-            if self.kind == "gbm":
-                cols.append(codes[:, None])
-            else:
-                cols.append((codes[:, None] == np.arange(len(index))).astype(float))
+            cols.append((codes[:, None] == np.arange(len(index))).astype(float))
         return np.concatenate(cols, 1)
-
-    def _model(self) -> Any:
-        if self.kind == "ridge":
-            return _Ridge()
-        is_cat = np.arange(sum(self.numeric) + len(self.levels)) >= sum(self.numeric)
-        return HistGradientBoostingRegressor(
-            max_iter=100,
-            categorical_features=is_cat if is_cat.any() else None,
-            random_state=self.seed,
-        )
 
 
 def _as_array(X: np.ndarray) -> np.ndarray:
@@ -268,13 +252,11 @@ class _MonotoneBase(BaseEstimator):
         estimator: Any = None,
         *,
         monotone_constraints: MonotoneConstraints,
-        reference: Literal["ridge", "gbm"] = "ridge",
         n_grid: int = 16,
         random_state: int = 0,
     ) -> None:
         self.monotone_constraints = monotone_constraints
         self.estimator = estimator
-        self.reference = reference
         self.n_grid = n_grid
         self.random_state = random_state
 
@@ -286,8 +268,6 @@ class _MonotoneBase(BaseEstimator):
             X.shape[1],
             getattr(self, "feature_names_in_", None),
         )
-        if self.reference not in ("ridge", "gbm"):
-            raise ValueError("reference must be 'ridge' or 'gbm'.")
         if self.n_grid < 2:
             raise ValueError("n_grid must be at least 2.")
         self.mono_, self.free_ = np.flatnonzero(cst), np.flatnonzero(cst == 0)
@@ -305,9 +285,7 @@ class _MonotoneBase(BaseEstimator):
         self.bases_ = [
             _ispline_basis(v, len(g)) for v, g in zip(values, self.grids_, strict=True)
         ]
-        self.reference_ = _Reference(self.reference, self.random_state).fit(
-            X[:, self.free_], M
-        )
+        self.reference_ = _Reference(self.random_state).fit(X[:, self.free_], M)
         if self.reference_.left_out:
             names = getattr(self, "feature_names_in_", None)
             cols = self.free_[self.reference_.left_out]
@@ -385,8 +363,6 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
             for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
             are free. A list with one entry of 1, -1 or 0 per feature also works.
             No constrained feature gives the base model unchanged.
-        reference: Model of the constrained features given the free ones, which
-            sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is
             sampled.
         random_state: Seed of the reference models.
@@ -448,8 +424,6 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
             for a DataFrame) to 1 (increasing) or -1 (decreasing); other features
             are free. A list with one entry of 1, -1 or 0 per feature also works.
             No constrained feature gives the base model unchanged.
-        reference: Model of the constrained features given the free ones, which
-            sets the reference row: "ridge" or "gbm" (gradient boosting).
         n_grid: Points per constrained feature at which the base model's curve is
             sampled.
         random_state: Seed of the reference models.

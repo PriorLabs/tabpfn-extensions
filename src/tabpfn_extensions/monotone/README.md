@@ -46,8 +46,7 @@ test Poisson deviance was lower (0.299 instead of 0.316).
 For each row, the wrapper:
 
 1. Sets a **reference value** r(u) for the constrained features. It predicts them from
-   the free features u with a ridge regression (or gradient boosting) fit on the
-   training rows (orange dot).
+   the free features u with a ridge regression fit on the training rows (orange dot).
 2. Asks TabPFN for the prediction at the reference row, and along a grid of values of
    each constrained feature (grey dots).
 3. Fits a nondecreasing curve through these points (blue). The prediction is
