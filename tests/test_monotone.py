@@ -15,6 +15,7 @@ from tabpfn_extensions.monotone import (
     MonotoneTabPFNClassifier,
     MonotoneTabPFNRegressor,
 )
+from tabpfn_extensions.monotone.monotone import _Reference
 
 
 def _data(n: int = 200, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
@@ -217,6 +218,22 @@ def test_warns_when_strings_are_left_out_of_the_reference() -> None:
         MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
             X, y
         )
+
+
+def test_none_and_pd_na_count_as_missing_next_to_strings() -> None:
+    X, y = _string_data()
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0])
+    model.fit(X, y)
+    rows = X[:3].copy()
+    rows[:, 0] = [None, pd.NA, np.nan]
+    pred = model.predict(rows)
+    at_ref = rows.copy()
+    at_ref[:, 0] = model.reference_(rows[:, 1:])[:, 0]
+    np.testing.assert_allclose(pred, model.predict(at_ref))
+    U = X[:, 1:].copy()
+    U[:5, 0], U[5:10, 0] = None, pd.NA
+    reference = _Reference(seed=0).fit(U, X[:, :1].astype(float))
+    assert reference.numeric == [True, False]
 
 
 def test_dataframe_with_string_column() -> None:

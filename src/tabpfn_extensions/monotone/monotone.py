@@ -43,7 +43,7 @@ _REF_MIN_R2 = 0.1
 _WEIGHT_FLOOR = 1e-4
 _SPLINE_SUBDIV = 16
 _EPS = 1e-6
-_MAX_LEVELS = 255  # levels one-hot encoded per non-numeric free feature
+_MAX_LEVELS = 255  # wider string free features stay out of the reference ridge
 
 MonotoneConstraints = Mapping[int | str, Literal[-1, 1]] | Sequence[Literal[-1, 0, 1]]
 
@@ -81,10 +81,17 @@ def _constraint_vector(
 
 
 def _is_numeric(a: np.ndarray) -> bool:
-    """Whether every value of a is a number; numeric-looking strings are not."""
+    """Whether every value of a is a number or missing; numeric-looking strings
+    are not.
+    """
     return a.dtype.kind in "biuf" or all(
-        isinstance(v, numbers.Real | np.bool_) for v in a.ravel()
+        isinstance(v, numbers.Real | np.bool_) or pd.isna(v) for v in a.ravel()
     )
+
+
+def _to_float(a: np.ndarray) -> np.ndarray:
+    """A numeric array as float64, with None and pd.NA as NaN."""
+    return np.where(pd.isna(a), np.nan, a).astype(np.float64)
 
 
 def _row_keys(U: np.ndarray, numeric: list[bool]) -> np.ndarray:
@@ -93,7 +100,7 @@ def _row_keys(U: np.ndarray, numeric: list[bool]) -> np.ndarray:
     for u, ok in zip(U.T, numeric, strict=True):
         if ok:
             # NaN != NaN, so key on (value, is-NaN) pairs.
-            u = u.astype(np.float64)
+            u = _to_float(u)
             cols += [np.nan_to_num(u, nan=0.0), np.isnan(u)]
         else:
             # Missing values and the string "nan" print alike, so key on both.
@@ -232,7 +239,7 @@ class _Reference:
         """Numeric free features as floats, then each category column one-hot
         (all zero if missing or unseen).
         """
-        cols = [U[:, np.array(self.numeric, dtype=bool)].astype(np.float64)]
+        cols = [_to_float(U[:, np.array(self.numeric, dtype=bool)])]
         for i, index in self.levels.items():
             codes = np.array(
                 [-1 if pd.isna(v) else index.get(str(v), -1) for v in U[:, i]]
@@ -312,7 +319,7 @@ class _MonotoneBase(BaseEstimator):
         M = X[:, self.mono_]
         if not _is_numeric(M):
             raise ValueError("Constrained features must be numeric.")
-        return M.astype(np.float64)
+        return _to_float(M)
 
     def _scores(
         self, X: np.ndarray
