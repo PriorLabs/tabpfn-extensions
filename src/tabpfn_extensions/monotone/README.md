@@ -64,8 +64,6 @@ monotone too.
   constrained features (16 per feature by default). Rows that share their free
   features are asked once.
 - A missing value in a constrained feature takes the reference value.
-- If a constrained feature runs against its declared direction in the training data,
-  `fit` warns. The constraint still holds, but accuracy can drop.
 - With no constrained feature, the wrapper gives the base model unchanged.
 
 See [`examples/monotone/`](../../../examples/monotone/) for runnable scripts.

@@ -23,14 +23,12 @@ of P(y = 1) for classification.
 from __future__ import annotations
 
 import itertools
-import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import numpy as np
 from scipy.interpolate import BSpline
 from scipy.optimize import nnls
-from scipy.stats import spearmanr
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.utils.validation import check_is_fitted, column_or_1d
@@ -257,7 +255,7 @@ class _MonotoneBase(BaseEstimator):
         self.n_grid = n_grid
         self.random_state = random_state
 
-    def _fit(self, X: Any, y: np.ndarray, target: np.ndarray, default: type) -> None:
+    def _fit(self, X: Any, y: np.ndarray, default: type) -> None:
         self.__dict__.pop("is_fitted_", None)
         X = _as_array(validate_data(self, X, dtype=None, ensure_all_finite="allow-nan"))
         cst = _constraint_vector(
@@ -275,19 +273,6 @@ class _MonotoneBase(BaseEstimator):
         values = [np.unique(m[~np.isnan(m)]) for m in M.T]
         if any(len(v) < 2 for v in values):
             raise ValueError("Constrained features must take at least two values.")
-        for j, sign, m in zip(self.mono_, self.sign_, M.T, strict=True):
-            ok = ~np.isnan(m)
-            rho, p = spearmanr(m[ok], target[ok])
-            if sign * rho < 0 and p < 0.05:
-                warnings.warn(
-                    f"Feature {j} is constrained to be "
-                    f"{'in' if sign > 0 else 'de'}creasing, but its overall "
-                    f"correlation with the target is {rho:.2f} (Spearman). Other "
-                    f"features can cause this. If the direction is wrong, the "
-                    f"constraint still holds but accuracy may drop.",
-                    UserWarning,
-                    stacklevel=3,
-                )
         # Grid and knots at quantiles of the distinct values, so a value that most
         # rows share does not collapse them.
         levels = np.linspace(0, 1, self.n_grid)
@@ -382,7 +367,7 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNRegressor:
         y = column_or_1d(y, dtype=np.float64, warn=True)
         self.y_mean_, self.y_scale_ = float(y.mean()), float(y.std()) + 1e-12
-        self._fit(X, y, y, TabPFNRegressor)
+        self._fit(X, y, TabPFNRegressor)
         self.is_fitted_ = True
         return self
 
@@ -447,7 +432,7 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
         self.classes_ = np.unique(y)
         if len(self.classes_) != 2:
             raise ValueError("Only binary classification is supported.")
-        self._fit(X, y, (y == self.classes_[1]).astype(float), TabPFNClassifier)
+        self._fit(X, y, TabPFNClassifier)
         self.is_fitted_ = True
         return self
 

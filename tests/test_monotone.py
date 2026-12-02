@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import warnings
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -199,17 +197,6 @@ def test_dataframe_with_string_column() -> None:
     )
     sweep = pd.DataFrame(_sweep(X[:20], [0]), columns=df.columns)
     assert (_steps(model.predict(sweep)) >= 0).all()
-
-
-def test_warns_on_declaration_against_the_data() -> None:
-    X, y = _data()
-    knn = KNeighborsRegressor()
-    with pytest.warns(UserWarning, match="Feature 0 is constrained to be decreasing"):
-        MonotoneTabPFNRegressor(knn, monotone_constraints=[-1, 0, 0]).fit(X, y)
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        MonotoneTabPFNRegressor(knn, monotone_constraints=[1, -1, 0]).fit(X, y)
-    assert not [w for w in caught if "declared" in str(w.message)]
 
 
 def test_validation() -> None:
