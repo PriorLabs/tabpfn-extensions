@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 import numbers
+import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -208,6 +209,9 @@ class _Reference:
                 levels = np.unique(u[~pd.isna(u)].astype(str))
                 if len(levels) <= _GBM_MAX_LEVELS:
                     self.levels[i] = {v: c for c, v in enumerate(levels)}
+        self.left_out = [
+            i for i, ok in enumerate(self.numeric) if not ok and i not in self.levels
+        ]
         if not any(self.numeric) and not self.levels:
             return self
         U = self._design(U)
@@ -306,6 +310,21 @@ class _MonotoneBase(BaseEstimator):
         self.reference_ = _Reference(self.reference, self.random_state).fit(
             X[:, self.free_], M
         )
+        if self.reference_.left_out:
+            names = getattr(self, "feature_names_in_", None)
+            cols = self.free_[self.reference_.left_out]
+            listed = ", ".join(str(names[j] if names is not None else j) for j in cols)
+            hint = (
+                "Pass reference='gbm' to use them."
+                if self.reference == "ridge"
+                else f"They have more than {_GBM_MAX_LEVELS} distinct values."
+            )
+            warnings.warn(
+                f"Non-numeric features {listed} are left out of the reference model "
+                f"(the base model still uses them). {hint}",
+                UserWarning,
+                stacklevel=3,
+            )
         estimator = self.estimator if self.estimator is not None else default()
         self.estimator_ = clone(estimator).fit(X, y)
 

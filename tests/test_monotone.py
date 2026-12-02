@@ -214,6 +214,20 @@ def test_gbm_reference_reads_string_categories() -> None:
         assert (r[high].mean() - r[~high].mean() > 1.0) == varies
 
 
+def test_warns_when_strings_are_left_out_of_the_reference() -> None:
+    X, y = _string_data()
+    with pytest.warns(UserWarning, match="features 2 are left out.*reference='gbm'"):
+        MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+            X, y
+        )
+    X, y = _string_data(n=300)
+    X[:, 2] = [f"id{i}" for i in range(len(X))]
+    with pytest.warns(UserWarning, match="more than 255"):
+        MonotoneTabPFNRegressor(
+            _onehot_knn(2), monotone_constraints=[1, 0, 0], reference="gbm"
+        ).fit(X, y)
+
+
 def test_dataframe_with_string_column() -> None:
     X, y = _string_data()
     df = pd.DataFrame(X, columns=["a", "b", "level"]).astype({"a": float, "b": float})
