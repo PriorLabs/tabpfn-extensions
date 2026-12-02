@@ -23,6 +23,11 @@ TabPFN client.
 example `{"size": 1, "debt": -1}`. A list with one entry per feature (1, -1 or 0)
 also works, as in LightGBM.
 
+Only constrain a feature when you know its direction, for example from domain
+knowledge. The wrapper does not check the declared directions against the data. Where
+TabPFN's prediction goes against a declared direction, the monotone prediction stays
+flat, so a wrong constraint can make predictions less accurate.
+
 ## Example: French motor insurance
 
 [`french_motor_claims.py`](../../../examples/monotone/french_motor_claims.py) predicts
