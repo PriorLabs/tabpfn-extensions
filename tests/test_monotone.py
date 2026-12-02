@@ -189,6 +189,18 @@ def test_string_free_feature(reference: str) -> None:
     assert ((pred - y) ** 2).mean() < y.var()
 
 
+def test_numeric_looking_strings_and_nan_stay_categories() -> None:
+    X, y = _string_data()
+    X[:, 2] = np.select([X[:, 2] == "low", X[:, 2] == "mid"], ["01", "02"], "03")
+    model = MonotoneTabPFNRegressor(_onehot_knn(2), monotone_constraints=[1, 0, 0]).fit(
+        X, y
+    )
+    rows = X[:4].copy()
+    rows[:, 2] = ["unknown", "nan", np.nan, "01"]
+    _, _, R, _ = model._scores(model._validate(rows))
+    assert len(R) == 4
+
+
 def test_dataframe_with_string_column() -> None:
     X, y = _string_data()
     df = pd.DataFrame(X, columns=["a", "b", "level"]).astype({"a": float, "b": float})

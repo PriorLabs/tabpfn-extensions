@@ -23,10 +23,12 @@ of P(y = 1) for classification.
 from __future__ import annotations
 
 import itertools
+import numbers
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import numpy as np
+import pandas as pd
 from scipy.interpolate import BSpline
 from scipy.optimize import nnls
 from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin, clone
@@ -78,12 +80,11 @@ def _constraint_vector(
     return cst
 
 
-def _to_float(a: np.ndarray) -> np.ndarray | None:
-    """A as float64, or None if a value is not a number."""
-    try:
-        return np.asarray(a, dtype=np.float64)
-    except (TypeError, ValueError):
-        return None
+def _is_numeric(a: np.ndarray) -> bool:
+    """Whether every value of a is a number; numeric-looking strings are not."""
+    return a.dtype.kind in "biuf" or all(
+        isinstance(v, numbers.Real | np.bool_) for v in a.ravel()
+    )
 
 
 def _row_keys(U: np.ndarray, numeric: list[bool]) -> np.ndarray:
@@ -95,7 +96,11 @@ def _row_keys(U: np.ndarray, numeric: list[bool]) -> np.ndarray:
             u = u.astype(np.float64)
             cols += [np.nan_to_num(u, nan=0.0), np.isnan(u)]
         else:
-            cols.append(np.unique(u.astype(str), return_inverse=True)[1].ravel())
+            # Missing values and the string "nan" print alike, so key on both.
+            cols += [
+                np.unique(u.astype(str), return_inverse=True)[1].ravel(),
+                pd.isna(u),
+            ]
     return np.stack(cols, 1).astype(np.float64) if cols else np.zeros((len(U), 0))
 
 
@@ -192,7 +197,7 @@ class _Reference:
     def fit(self, U: np.ndarray, M: np.ndarray) -> _Reference:
         self.median = np.nanmedian(M, 0)
         self.models = {}
-        self.numeric = [_to_float(u) is not None for u in U.T]
+        self.numeric = [_is_numeric(u) for u in U.T]
         self.levels = {
             i: np.unique(U[:, i].astype(str))
             for i, ok in enumerate(self.numeric)
@@ -297,10 +302,10 @@ class _MonotoneBase(BaseEstimator):
         )
 
     def _constrained(self, X: np.ndarray) -> np.ndarray:
-        M = _to_float(X[:, self.mono_])
-        if M is None:
+        M = X[:, self.mono_]
+        if not _is_numeric(M):
             raise ValueError("Constrained features must be numeric.")
-        return M
+        return M.astype(np.float64)
 
     def _scores(
         self, X: np.ndarray
