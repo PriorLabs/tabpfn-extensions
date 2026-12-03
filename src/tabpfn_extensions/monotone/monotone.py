@@ -382,6 +382,21 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNRegressor:
+        """Fit the reference models and a clone of the base model.
+
+        Args:
+            X: Training features, an array or a DataFrame. Constrained features
+                must be numeric and take at least two distinct values.
+            y: Numeric targets, one per row.
+
+        Returns:
+            The fitted wrapper.
+
+        Raises:
+            ValueError: If monotone_constraints is invalid, n_grid is below 2, or
+                a constrained feature is not numeric or has fewer than two
+                distinct values.
+        """
         y = column_or_1d(y, dtype=np.float64, warn=True)
         self.y_mean_, self.y_scale_ = float(y.mean()), float(y.std()) + 1e-12
         self._fit(X, y, TabPFNRegressor)
@@ -443,6 +458,21 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
     """
 
     def fit(self, X: Any, y: Any) -> MonotoneTabPFNClassifier:
+        """Fit the reference models and a clone of the base model.
+
+        Args:
+            X: Training features, an array or a DataFrame. Constrained features
+                must be numeric and take at least two distinct values.
+            y: Labels of exactly two classes.
+
+        Returns:
+            The fitted wrapper.
+
+        Raises:
+            ValueError: If y does not have exactly two classes, monotone_constraints
+                is invalid, n_grid is below 2, or a constrained feature is not
+                numeric or has fewer than two distinct values.
+        """
         y = column_or_1d(y, warn=True)
         self.classes_ = np.unique(y)
         if len(self.classes_) != 2:
@@ -461,6 +491,12 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
         return np.stack([1 - p, p], 1)
 
     def predict(self, X: Any) -> np.ndarray:
+        """Predicted label per row.
+
+        The second class in sorted order where its monotone probability is above
+        0.5, else the first class. With no constrained feature, the base model's
+        labels.
+        """
         X = self._validate(X)
         if not len(self.mono_):
             return self.estimator_.predict(X)
