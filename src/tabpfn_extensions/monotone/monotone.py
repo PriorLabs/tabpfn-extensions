@@ -437,8 +437,8 @@ class MonotoneTabPFNRegressor(RegressorMixin, _MonotoneBase):
 
 
 class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
-    """Binary TabPFN classification, P(classes_[1]) monotone in the constrained
-    features.
+    """Binary TabPFN classification, with the probability of the second class in
+    sorted order monotone in the constrained features.
 
     Args:
         estimator: Cloneable binary classifier with predict_proba. Defaults to TabPFN (package or client).
@@ -482,7 +482,7 @@ class MonotoneTabPFNClassifier(ClassifierMixin, _MonotoneBase):
         return self
 
     def predict_proba(self, X: Any) -> np.ndarray:
-        """[P(classes_[0]), P(classes_[1])] per row."""
+        """Probabilities of the first and second class in sorted order, per row."""
         X = self._validate(X)
         if not len(self.mono_):
             return self.estimator_.predict_proba(X)
