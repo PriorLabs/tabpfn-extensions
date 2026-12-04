@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
+### Added
+
+- Add `MonotoneTabPFNRegressor` and `MonotoneTabPFNClassifier`, which make TabPFN predictions monotone in chosen features without retraining. ([#424](https://github.com/PriorLabs/tabpfn-extensions/pull/424))
+- The monotone wrappers accept non-numeric free features, such as strings; only the constrained features must be numeric. ([#425](https://github.com/PriorLabs/tabpfn-extensions/pull/425))
+
+### Changed
+
+- `bayesian_optimization.propose_next_point` now maximises EI with a gradient-free sampled optimiser (2048 uniform candidates, then three rounds of shrinking Gaussian refinement around the top 16) and works with an ordinary `TabPFNRegressor`. Gradient ascent on EI is still available via `n_refine_steps > 0`, which needs `differentiable_input=True`, but is off by default. ([#411](https://github.com/PriorLabs/tabpfn-extensions/pull/411))
+- Document `fit` and `predict` of the monotone wrappers, and name the classifier's classes by sorted order in its docstrings. ([#426](https://github.com/PriorLabs/tabpfn-extensions/pull/426))
+
+### Fixed
+
+- Development and release tooling no longer trusts the compromised eMudhra (emSign) CAs: pinned certifi, uv, pip and pypa/gh-action-pypi-publish are bumped to their fixed releases. ([#413](https://github.com/PriorLabs/tabpfn-extensions/pull/413))
+- Fix `TabPFNUnsupervisedModel.impute` and `generate_synthetic_data` crashing on GPU with "Expected all tensors to be on the same device" by moving sampled values to the device of the table being filled. ([#421](https://github.com/PriorLabs/tabpfn-extensions/pull/421))
+
+
 ## [0.6.3] - 2026-09-21
 
 ### Added
