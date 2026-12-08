@@ -16,13 +16,14 @@ from .monotone import MonotoneTabPFNClassifier, MonotoneTabPFNRegressor
 from .unsupervised import TabPFNUnsupervisedModel
 
 # Import utilities and wrapped TabPFN classes
-from .utils import TabPFNClassifier, TabPFNRegressor, is_tabpfn
+from .utils import TabPFNClassifier, TabPFNRegressor, is_tabpfn, set_backend
 
 __all__ = [
     "AutoHurdleRegressor",
     "TabPFNClassifier",
     "TabPFNRegressor",
     "is_tabpfn",
+    "set_backend",
     "TabPFNEmbedding",
     "ImageTransformer",
     "TabPFNWithImages",
