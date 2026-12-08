@@ -700,5 +700,5 @@ if (
 ):
     logging.info(
         "Both TabPFN backends are installed; using the local one. To choose, call "
-        "tabpfn_extensions.set_backend('client' or 'local') once.",
+        "tabpfn_extensions.set_backend('client') or set_backend('local') once.",
     )
