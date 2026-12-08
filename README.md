@@ -61,6 +61,16 @@ Many TabPFN Extensions works with two TabPFN implementations:
 
 Choose the backend that fits your needs - most extensions work with either option!
 
+The local package is used by default. To switch, save your choice once:
+
+```python
+import tabpfn_extensions
+
+tabpfn_extensions.set_backend("client")  # or "local"
+```
+
+It applies from the next Python process (or kernel restart) on, and the backend's package has to be installed. The `USE_TABPFN_LOCAL` environment variable (`true` or `false`) overrides the saved choice. The setting is stored as `extensions.json` in your user config directory (for example `~/.config/.tabpfn/` on Linux); delete the file to return to the default.
+
 Exceptions to this are **embedding** and **bayesian_optimization**, which only work with the local `tabpfn` package.
 
 ## Documentation

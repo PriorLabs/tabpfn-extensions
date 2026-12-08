@@ -3693,6 +3693,7 @@ version = "0.6.3"
 source = { editable = "." }
 dependencies = [
     { name = "pandas" },
+    { name = "platformdirs" },
     { name = "scikit-learn" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scipy", version = "1.16.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -3764,6 +3765,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'interpretability'", specifier = ">=3.8.4" },
     { name = "pandas", specifier = ">=2.2.2" },
     { name = "pillow", marker = "extra == 'image'", specifier = ">=10.4" },
+    { name = "platformdirs", specifier = ">=4" },
     { name = "scikit-learn", specifier = ">=1.6.0" },
     { name = "scipy", specifier = ">=1.11.1" },
     { name = "seaborn", marker = "extra == 'interpretability'", specifier = ">=0.12.2" },
