@@ -511,7 +511,9 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                 - The raw prediction output (dictionary for regressors, tensor for classifiers)
                 - The sampled values as a tensor
         """
-        if not self.use_classifier_(column_idx, X_fit[:, column_idx]):
+        # Follow the model density_ fitted instead of re-deciding from the data,
+        # so the classifier is never called with the regressor API.
+        if model is not self.tabpfn_clf:
             pred = model.predict(X_predict.numpy(), output_type="full")
             # Proper tensor construction to avoid warnings
             logits = pred["logits"]
@@ -739,7 +741,10 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                 feature_permutation[:i],
                 column_idx,
             )
-            if self.use_classifier_(column_idx, y_predict):
+            # Follow the model density_ fitted (decided on the training column).
+            # Re-deciding from the query column can disagree with it and call
+            # predict_proba on the fitted regressor.
+            if model is self.tabpfn_clf:
                 # Get predictions and convert to torch tensor
                 pred_np = model.predict_proba(X_predict.numpy())
 
