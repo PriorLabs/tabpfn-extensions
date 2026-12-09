@@ -511,7 +511,9 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                 - The raw prediction output (dictionary for regressors, tensor for classifiers)
                 - The sampled values as a tensor
         """
-        if not self.use_classifier_(column_idx, X_fit[:, column_idx]):
+        # Follow the model density_ fitted instead of re-deciding from the data,
+        # so the classifier is never called with the regressor API.
+        if model is not self.tabpfn_clf:
             pred = model.predict(X_predict.numpy(), output_type="full")
             # Proper tensor construction to avoid warnings
             logits = pred["logits"]
@@ -555,8 +557,16 @@ class TabPFNUnsupervisedModel(BaseEstimator):
         #       (a TabPFN clf always reports a limit; None means no inherent
         #       limit, e.g. a non-TabPFN estimator).
         max_classes = get_max_num_classes(self.tabpfn_clf)
+        # Count observed classes only. torch.unique counts every NaN as its own
+        # value, so a column with missing values would exceed max_classes here
+        # while density_ (which drops rows with a missing target) picks the
+        # classifier: the fitted classifier would then be called as a regressor.
         # torch.unique stays on-device; np.unique raises on CUDA/MPS tensors.
-        n_unique = torch.unique(y).numel() if torch.is_tensor(y) else len(np.unique(y))
+        if torch.is_tensor(y):
+            n_unique = torch.unique(y[~torch.isnan(y)]).numel()
+        else:
+            y = np.asarray(y, dtype=float)
+            n_unique = len(np.unique(y[~np.isnan(y)]))
         return is_categorical and (max_classes is None or n_unique <= max_classes)
 
     def density_(
@@ -731,7 +741,10 @@ class TabPFNUnsupervisedModel(BaseEstimator):
                 feature_permutation[:i],
                 column_idx,
             )
-            if self.use_classifier_(column_idx, y_predict):
+            # Follow the model density_ fitted (decided on the training column).
+            # Re-deciding from the query column can disagree with it and call
+            # predict_proba on the fitted regressor.
+            if model is self.tabpfn_clf:
                 # Get predictions and convert to torch tensor
                 pred_np = model.predict_proba(X_predict.numpy())
 
