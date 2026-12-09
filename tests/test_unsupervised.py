@@ -120,3 +120,35 @@ def test_impute_single_permutation_moves_samples_to_input_device(monkeypatch):
     X_missing[:2, 0] = float("nan")
 
     model.impute_single_permutation_(X_missing, [0, 1])
+
+
+@pytest.mark.client_compatible
+@pytest.mark.local_compatible
+@pytest.mark.parametrize("as_tensor", [True, False])
+def test_use_classifier_ignores_missing_values(as_tensor):
+    """Missing values must not count as classes.
+
+    density_ drops rows with a missing target before choosing the model, while
+    impute_ asks again with the full column. Both must choose the same model,
+    or the fitted classifier is later called as a regressor.
+    """
+
+    class _Config:
+        MAX_NUMBER_OF_CLASSES = 10
+
+    class _Classifier:
+        def get_inference_config(self):
+            return _Config()
+
+    model = unsupervised.TabPFNUnsupervisedModel(
+        tabpfn_clf=_Classifier(), tabpfn_reg=None
+    )
+    model.categorical_features = [0]
+
+    observed = np.array([1.0, 2.0, 3.0] * 4)
+    with_missing = np.concatenate([observed, np.full(20, np.nan)])
+    if as_tensor:
+        observed, with_missing = torch.tensor(observed), torch.tensor(with_missing)
+
+    assert model.use_classifier_(0, observed)
+    assert model.use_classifier_(0, with_missing)

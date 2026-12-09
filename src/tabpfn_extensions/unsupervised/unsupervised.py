@@ -555,8 +555,16 @@ class TabPFNUnsupervisedModel(BaseEstimator):
         #       (a TabPFN clf always reports a limit; None means no inherent
         #       limit, e.g. a non-TabPFN estimator).
         max_classes = get_max_num_classes(self.tabpfn_clf)
+        # Count observed classes only. torch.unique counts every NaN as its own
+        # value, so a column with missing values would exceed max_classes here
+        # while density_ (which drops rows with a missing target) picks the
+        # classifier: the fitted classifier would then be called as a regressor.
         # torch.unique stays on-device; np.unique raises on CUDA/MPS tensors.
-        n_unique = torch.unique(y).numel() if torch.is_tensor(y) else len(np.unique(y))
+        if torch.is_tensor(y):
+            n_unique = torch.unique(y[~torch.isnan(y)]).numel()
+        else:
+            y = np.asarray(y, dtype=float)
+            n_unique = len(np.unique(y[~np.isnan(y)]))
         return is_categorical and (max_classes is None or n_unique <= max_classes)
 
     def density_(
